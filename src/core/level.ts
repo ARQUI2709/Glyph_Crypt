@@ -272,7 +272,7 @@ function buildChamberOnce(idx: number, rng: Rng): { data: LevelData; valid: bool
   }
 
   return {
-    data: { grid: g, rows, cols, start, exit, stars, spikes, hazards, dotsTotal },
+    data: { grid: g, rows, cols, start, exit, stars, spikes, hazards, enemies: [], dotsTotal },
     valid,
   };
 }

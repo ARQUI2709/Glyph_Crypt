@@ -9,7 +9,11 @@
  */
 export type WallTexture = 'outline' | 'solid' | 'hatch';
 
+/** Chambers per zone — a zone is one leg of the journey, with its own name and palette. */
+export const CHAMBERS_PER_ZONE = 5;
+
 export interface Theme {
+  zone: string; // display name of the zone
   bg: string;
   wallFace: string;
   wallGlow: string;
@@ -21,6 +25,8 @@ export interface Theme {
   goldGlow: string;
   spike: string;
   spikeGlow: string;
+  enemy: string;
+  enemyGlow: string;
   exit: string; // completed with alpha + ')'
   exitGlow: string;
   ink: string;
@@ -39,6 +45,8 @@ const SHARED = {
   goldGlow: 'rgba(255,203,61,0.8)',
   spike: '#ff3b6b',
   spikeGlow: 'rgba(255,59,107,0.8)',
+  enemy: '#ff8a3d', // distinct from the red traps: a living thing, not a mechanism
+  enemyGlow: 'rgba(255,138,61,0.8)',
   exit: 'rgba(177,77,255,',
   exitGlow: 'rgba(177,77,255,0.9)',
   ink: '#060911',
@@ -51,21 +59,25 @@ const SHARED = {
  */
 const palettes = [
   {
+    zone: 'The Threshold',
     bg: '#060911',
     neon: '#25e0d8',
     neonGlow: 'rgba(37,224,216,0.9)',
   },
   {
+    zone: 'Rose Catacombs',
     bg: '#0a0713',
     neon: '#ff7be0',
     neonGlow: 'rgba(255,123,224,0.9)',
   },
   {
+    zone: 'Verdant Vault',
     bg: '#04110d',
     neon: '#7dffb0',
     neonGlow: 'rgba(125,255,176,0.9)',
   },
   {
+    zone: 'Amber Spire',
     bg: '#12080a',
     neon: '#ffd36b',
     neonGlow: 'rgba(255,211,107,0.9)',
@@ -77,7 +89,7 @@ const textures: WallTexture[] = ['outline', 'solid', 'hatch'];
 
 /** Build the full theme for a chamber: palette every 5 chambers, texture every 10. */
 export function themeForChamber(idx: number): Theme {
-  const pal = palettes[Math.floor(idx / 5) % palettes.length];
+  const pal = palettes[Math.floor(idx / CHAMBERS_PER_ZONE) % palettes.length];
   const texture = textures[Math.floor(idx / 10) % textures.length];
   return { ...pal, ...SHARED, texture };
 }

@@ -3,10 +3,15 @@ import { W, FLOOR, DOT, STAR } from '../core/types';
 import { hazardCellsAt } from '../core/hazards';
 import { blip } from '../audio/blip';
 
+/** What killed the player — lets the death screen say something useful. */
+export type DeathCause = 'spike' | 'hazard' | 'enemy';
+
 export interface MovementHandlers {
   onStarsChanged(): void;
-  onDie(): void;
+  onDie(cause?: DeathCause): void;
   onWin(): void;
+  /** The player entered a new cell (drives the journey progress bar). */
+  onAdvance?(): void;
 }
 
 function isWall(game: Game, x: number, y: number): boolean {
@@ -23,7 +28,7 @@ export function tryStartMove(game: Game, dx: number, dy: number, h: MovementHand
   if (game.state !== 'playing' || game.moving) return;
   if (isWall(game, game.player.x + dx, game.player.y + dy)) {
     // Tapping into a wall is a no-op — unless its facing edge is spiked, which kills.
-    if (hitsSpike(game, game.player.x, game.player.y, dx, dy)) h.onDie();
+    if (hitsSpike(game, game.player.x, game.player.y, dx, dy)) h.onDie('spike');
     return;
   }
   game.moving = { dx, dy };
@@ -39,7 +44,7 @@ export function stepSlide(game: Game, h: MovementHandlers): void {
   if (isWall(game, nx, ny)) {
     game.moving = null;
     // We stopped against this wall — die if its facing edge is spiked.
-    if (hitsSpike(game, game.player.x, game.player.y, dx, dy)) h.onDie();
+    if (hitsSpike(game, game.player.x, game.player.y, dx, dy)) h.onDie('spike');
     return;
   }
   game.player.x = nx;
@@ -56,6 +61,7 @@ function hitsSpike(game: Game, x: number, y: number, dx: number, dy: number): bo
 export function onEnter(game: Game, h: MovementHandlers): void {
   const { grid, exit } = game.level;
   const t = grid[game.player.y][game.player.x];
+  h.onAdvance?.();
   if (t === DOT) {
     grid[game.player.y][game.player.x] = FLOOR;
     game.dotsLeft--;
@@ -84,7 +90,7 @@ export function checkHazards(game: Game, h: MovementHandlers): boolean {
   for (const hz of game.level.hazards) {
     for (const c of hazardCellsAt(hz, game.hazardClock)) {
       if (c.x === x && c.y === y) {
-        h.onDie();
+        h.onDie('hazard');
         return true;
       }
     }

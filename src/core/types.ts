@@ -53,6 +53,19 @@ export interface SpikeFace {
   dy: number;
 }
 
+/**
+ * An enemy: a creature that patrols the open floor. Like {@link Hazard} it lives in a parallel
+ * array and its position is a pure function of the clock, so chambers stay deterministic.
+ */
+export type EnemyKind = 'wisp' | 'crawler';
+export interface Enemy {
+  kind: EnemyKind;
+  path: Vec[]; // ordered, 4-connected open cells it walks
+  closed: boolean; // true: loops path[last] → path[0]; false: walks to the end and back
+  stepMs: number; // ms to cross one cell
+  phase: number; // 0..1 seeded offset into its full patrol cycle
+}
+
 /** A built, playable chamber. Mutated in place during play (dots become FLOOR, etc.). */
 export interface LevelData {
   grid: Grid;
@@ -63,6 +76,7 @@ export interface LevelData {
   stars: Vec[];
   spikes: SpikeFace[];
   hazards: Hazard[];
+  enemies: Enemy[];
   dotsTotal: number;
 }
 
