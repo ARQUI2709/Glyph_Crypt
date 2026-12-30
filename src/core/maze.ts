@@ -50,7 +50,7 @@ export interface Room {
 }
 
 /**
- * Fixed-zoom cap: the viewport shows ~9 cells, so a single slide must never be able to travel
+ * Fixed-zoom cap: a phone shows about 11 cells across, so a single slide must never be able to travel
  * more than this many cells. We enforce it by *geometry* — generation guarantees no open
  * straight run exceeds {@link MAX_RUN}, so ordinary slide-to-wall movement is implicitly bounded
  * and the slide functions stay untouched.

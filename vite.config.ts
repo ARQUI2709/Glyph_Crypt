@@ -15,7 +15,7 @@ export default defineConfig({
       // Ship updates silently — the game is small and fully client-side, so a fresh service
       // worker can take over without prompting. `scope`/`start_url` are derived from `base`.
       registerType: 'autoUpdate',
-      // Icon set + head links generated from public/glyph.svg via pwa-assets.config.ts.
+      // Icon set + head links generated from public/icon-source.png via pwa-assets.config.ts.
       pwaAssets: { config: true },
       manifest: {
         name: 'Glyph Crypt',

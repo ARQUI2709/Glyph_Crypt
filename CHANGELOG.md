@@ -2,7 +2,7 @@
 
 Versiones de Glyph Crypt, de la más reciente a la más antigua.
 
-## 0.6.0 — 2026-12-30 (sin publicar)
+## 0.6.0 — 2026-12-30
 
 **Recorrido**
 - Cada recinto es un ascenso: de la entrada, abajo, al portal, arriba, por tramos con forma propia.

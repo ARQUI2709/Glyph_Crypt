@@ -1,6 +1,6 @@
 # Glyph Crypt — Plan de desarrollo
 
-Estado: Nivel 10/11 · Última actualización: 2026-12-30
+Estado: Nivel 11/11 · Última actualización: 2026-12-30
 
 David: este plan resume cómo está el juego hoy, en la versión 0.6.0, que **todavía no está publicada**.
 Los niveles 1 y 2 los redactó el equipo a partir de tus pedidos y del código; corrige lo que no te
@@ -153,22 +153,22 @@ Los recintos no se guardan: el mismo número siempre genera el mismo recinto.
 
 Las pruebas ya juegan el recinto con las reglas reales de movimiento: recogen todo y llegan al portal en
 una muestra (1, 10, 20 y 30, sin peligros móviles), y ganan con las 3 estrellas en todos los que tienen
-enemigos hasta el 30, con trampas y enemigos en marcha. **Falta** jugarlo a mano en un celular real antes
-de publicar.
+enemigos hasta el 30, con trampas y enemigos en marcha. Además, un robot jugó los recintos 1 a 20 en un
+navegador de tamaño celular, con deslizamientos: 20 de 20 ganados con 3 estrellas. **Falta** jugarlo a mano
+en un celular real.
 
-## 10. Pruebas — 208/208 superadas
+## 10. Pruebas — 225/225 superadas
 
-Corrida del 2026-12-30: 18 archivos con `pnpm test`, más la verificación de tipos y la compilación, sin
+Corrida del 2026-12-30: 20 archivos con `pnpm test`, más la verificación de tipos y la compilación, sin
 errores. Cubren la creación de recintos, trampas, enemigos, movimiento, paletas, mapa y progreso. El
 aspecto visual no se prueba solo: se revisa en pantalla.
 
 ## 11. Entrega y mantenimiento
 
 - **URL:** <https://arqui2709.github.io/Glyph_Crypt/>
-- **Versión:** 0.6.0, lista para revisión y **sin publicar**. En `main` sigue la 0.5.4. Los cambios
-  están en [`CHANGELOG.md`](../CHANGELOG.md).
-- **Para publicar:** jugarla en un celular, unir los cambios a `main` y repetir el recorrido del nivel 9 en
-  la URL. Quien ya jugaba conserva sus estrellas y recintos abiertos, aunque los recintos ahora son otros.
+- **Versión:** 0.6.0, publicada el 2026-12-30 (antes, 0.5.4). Los cambios están en [`CHANGELOG.md`](../CHANGELOG.md).
+- **Para publicar:** unir los cambios a `main` (se prueba, compila y publica solo) y repetir el recorrido
+  de la sección 9 en la URL. Quien ya jugaba conserva sus estrellas y recintos abiertos, aunque los recintos ahora son otros.
 - **Respaldos:** el código y su historia están en GitHub. El progreso de cada jugador solo está en su
   navegador y no tiene copia. Si algo sale mal, se revierte la unión en `main` y se publica de nuevo.
 - **Revisión periódica (propuesta, cada 6 meses):** abrir la URL en un celular, actualizar dependencias y

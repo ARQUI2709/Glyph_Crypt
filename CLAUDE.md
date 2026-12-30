@@ -108,7 +108,8 @@ cells, `ui/` drives the progress bar.
   lethal cell, pure in the clock; `enemyPoseAt` is the smooth drawn pose, which never leaves that
   cell. `unlockedEnemies` (wisp @3, crawler @8), `enemyBudget` (1 in each debut, cap 4).
   `placeEnemies` ranks random patrols by how well they guard the player's run and accepts one only
-  once `solveTimed` proves the chamber still winnable from 8 different setting-off moments.
+  once `solveTimed` proves the chamber still winnable from 8 different setting-off moments **and**
+  `roundTrips` shows the board as open as before (no dot sealed off, no way back cut).
 - **`timedsearch.ts`** — that proof: a safe-interval search over `(stop × stars × clock)` with every
   hazard and enemy moving, under the real movement rules and with **human slack** (each launch must
   be safe for a 240 ms reaction window, `REACTION_TICKS`; no wait over 4 s, `MAX_WAIT_TICKS`).
@@ -132,8 +133,9 @@ cells, `ui/` drives the progress bar.
   whatever the stars.
 - **`loop.ts`** — `requestAnimationFrame` with a fixed-timestep movement accumulator (`dt` capped at
   50 ms); advances `game.hazardClock`, which drives traps **and** enemies, and calls `checkHazards`
-  each frame (so a danger moving onto a still player connects). Updates and draws only while
-  `playing`; behind an overlay the last frame stays on the canvas.
+  each frame (so a danger moving onto a still player connects). The world runs only while
+  `playing`; after a win or a death the picture is drawn for 600 ms more so effects can settle, and
+  then the last frame stays behind the overlay.
 
 ### `src/render` — canvas
 - **`canvas.ts`** — `Renderer` with `resize` and `draw`: composes the frame under the camera and
@@ -143,9 +145,11 @@ cells, `ui/` drives the progress bar.
   device px a side, lazily) and only blits them; `contour.ts` traces the floor/rock outline and the
   rock depth (pure geometry); `ornament.ts` places and draws the zone's carvings in the deep rock.
 - **`layer.ts`** — offscreen canvases, sprites and `glowSprite`, the cheap stand-in for `shadowBlur`.
-- **`camera.ts`** — `cameraTarget` (leads the player while sliding, leans toward the exit at rest)
+- **`camera.ts`** — `cameraTarget` (leads the player while sliding, leans toward the exit at rest,
+  lifts the glyph clear of the death panel)
   and the frame-rate independent `cameraEase`. Pure.
-- **`journey.ts`** — `VisitedCells` (floor already walked stays faintly lit) and `walkDistance`.
+- **`journey.ts`** — `VisitedCells` (which floor was walked, and when) and `walkDistance`;
+  **`lit-trail.ts`** draws that floor faintly lit, one cached tile per neighbour shape.
 - **`collectibles.ts`** (dots with a shimmer that travels toward the exit, gem stars; `stars.ts`
   has the polygon helper), **`portal.ts`** (vortex + light spilled along the floor),
   **`ambience.ts`** (motes + vignette).

@@ -42,8 +42,8 @@ export function unlockedHazards(idx: number): HazardKind[] {
 }
 
 /**
- * How many dynamic hazards to place. The debut chamber of any mechanic stays light (1); the
- * budget then ramps with `idx` and is capped so larger boards never become unfair.
+ * How many dynamic hazards to place: 1 while darts are new, 2 once puffers join, then a slow ramp
+ * with `idx`, capped so larger boards never become unfair.
  */
 export function dynamicBudget(idx: number): number {
   if (idx < 2) return 0;
@@ -114,7 +114,7 @@ export function everyRoomHasCollectible(grid: Grid, rooms: Room[]): boolean {
  * ({@link buildRoute}). Dots are painted ONLY on cells that walk traverses and stars sit on
  * it too, so a single continuous run can always collect everything and end on the exit.
  *
- * Wrapped in a winnability gate: spikes/hazards can in principle conspire to make a chamber
+ * 'rooms' is wrapped in a winnability gate (journeys are sound by construction): spikes/hazards can in principle conspire to make a chamber
  * un-completable, so we re-roll (advancing the shared RNG) until {@link isWinnable} confirms a
  * real spike-aware run collects all 3 stars and reaches the exit. Still deterministic per idx.
  *
