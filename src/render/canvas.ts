@@ -1,19 +1,48 @@
 import type { Game } from '../game/state';
-import { W, DOT, STAR } from '../core/types';
-import { MOVE_INTERVAL, CELL_SIZE, CAMERA_LOOKAHEAD } from '../game/constants';
+import type { Enemy, Hazard, LevelData } from '../core/types';
+import { DOT, STAR } from '../core/types';
+import { chamberSeed } from '../core/rng';
+import { MOVE_INTERVAL, cellSizeFor } from '../game/constants';
+import { cameraEase, cameraTarget } from './camera';
+import { Ambience } from './ambience';
+import { BoardArt } from './board';
+import { Collectibles } from './collectibles';
+import { VisitedCells, walkDistance } from './journey';
+import { drawSprite, glowSprite, type Sprite } from './layer';
+import { Portal } from './portal';
 import type { Theme } from './theme';
-import { starPath } from './stars';
 import { drawSpikeFace, drawHazard } from './traps';
 import { drawEnemy } from './enemies';
 import { PlayerFx } from './player';
+
+/** How long a freshly crossed cell stays brighter before settling into its faint tint, ms. */
+const LIT_FADE = 700;
+
+/** Width (cells) and strength of each layer of the visited trail. */
+const TRAIL_PASSES = [[0.98, 0.13], [0.85, 0.1], [0.71, 0.1], [0.56, 0.1], [0.4, 0.1]];
 
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
   /** Viewport size in CSS px (the canvas fills the portrait stage rectangle). */
   private viewW = 0;
   private viewH = 0;
+  private dpr = 1;
   /** Player glyph + its motion effects (state derived from the game, frame to frame). */
   private playerFx = new PlayerFx();
+  private board = new BoardArt();
+  private portal = new Portal();
+  private collectibles = new Collectibles();
+  private ambience = new Ambience();
+  /** Per-chamber bookkeeping, rebuilt when `game.level` becomes another object. */
+  private level: LevelData | null = null;
+  private visited!: VisitedCells;
+  private toExit!: Int16Array;
+  /** Trail of light through the visited cells, world px. */
+  private trail = new Path2D();
+  private crumbs = new Path2D();
+  private trailKey = '';
+  private flash: Sprite | null = null;
+  private flashKey = '';
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -24,8 +53,9 @@ export class Renderer {
     this.ctx = ctx;
   }
 
-  /** Fit the canvas to the (portrait) stage rectangle. Cell size is FIXED (CELL_SIZE) — bigger
-   *  chambers scroll under the follow-camera instead of shrinking — so zoom is identical. */
+  /** Fit the canvas to the (portrait) stage rectangle. The cell size follows from the stage
+   *  WIDTH alone, never from the chamber: the zoom is the same everywhere and bigger boards
+   *  scroll under the follow-camera. */
   resize(game: Game): void {
     const w = Math.max(1, this.stage.clientWidth);
     const h = Math.max(1, this.stage.clientHeight);
@@ -35,132 +65,130 @@ export class Renderer {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.viewW = w;
     this.viewH = h;
-    game.cell = CELL_SIZE;
+    this.dpr = dpr;
+    game.cell = cellSizeFor(w, dpr);
     // snap the camera onto the player so a fresh chamber opens centered, no pan-in.
     const c = game.cell;
-    const t = this.cameraTarget(game, (game.player.x + 0.5) * c, (game.player.y + 0.5) * c, null);
+    const t = this.target(game, (game.player.x + 0.5) * c, (game.player.y + 0.5) * c);
     game.camera.x = t.x;
     game.camera.y = t.y;
   }
 
-  /** Clamped top-left camera offset so `(fx,fy)` (plus look-ahead in `dir`) is centered. */
-  private cameraTarget(
-    game: Game,
-    fx: number,
-    fy: number,
-    dir: { dx: number; dy: number } | null,
-  ): { x: number; y: number } {
-    const cell = game.cell;
-    const lead = dir ? CAMERA_LOOKAHEAD * cell : 0;
-    const cx = fx + (dir ? dir.dx * lead : 0);
-    const cy = fy + (dir ? dir.dy * lead : 0);
-    const clamp = (target: number, world: number, view: number) =>
-      world <= view ? (world - view) / 2 : Math.max(0, Math.min(world - view, target - view / 2));
-    return {
-      x: clamp(cx, game.level.cols * cell, this.viewW),
-      y: clamp(cy, game.level.rows * cell, this.viewH),
-    };
+  private target(game: Game, px: number, py: number): { x: number; y: number } {
+    const { cell, level } = game;
+    return cameraTarget({
+      px,
+      py,
+      dir: game.moving,
+      goalY: (level.exit.y + 0.5) * cell,
+      cell,
+      worldW: level.cols * cell,
+      worldH: level.rows * cell,
+      viewW: this.viewW,
+      viewH: this.viewH,
+    });
   }
 
-  /** Full redraw of the board, collectibles, exit gate and interpolated player. */
+  /** (Re)build whatever depends on the chamber or the screen; cheap when nothing changed. */
+  private prepare(game: Game): void {
+    const { level, theme, cell } = game;
+    if (level !== this.level) {
+      this.level = level;
+      this.visited = new VisitedCells(level.grid, level.start);
+      this.toExit = walkDistance(level.grid, level.exit);
+      this.trailKey = '';
+    }
+    const { dpr, viewW, viewH } = this;
+    const flashKey = `${theme.neon}|${cell}|${dpr}`;
+    if (flashKey !== this.flashKey) {
+      this.flashKey = flashKey;
+      this.flash = glowSprite(cell * 0.8, dpr, theme.neonRgb, 0.3);
+    }
+    this.board.ensure({ level, theme, cell, dpr }, viewW, viewH, chamberSeed(game.levelIndex));
+    this.collectibles.ensure(theme, cell, dpr);
+    this.portal.ensure(level, this.board.outline!, this.toExit, theme, cell, dpr);
+  }
+
+  /** Full redraw of the board, collectibles, exit portal and interpolated player. */
   draw(game: Game, dt: number): void {
-    const ctx = this.ctx;
-    const theme = game.theme;
-    const { grid, rows, cols, exit, hazards, enemies } = game.level;
-    const cell = game.cell;
-    const viewW = this.viewW;
-    const viewH = this.viewH;
+    const { ctx, viewW, viewH, dpr } = this;
+    const { theme, cell, level } = game;
     game.anim.t += dt;
+    const t = game.anim.t;
+    this.prepare(game);
 
     // interpolated player position (needed up front to drive the camera)
     const moving = game.moving;
     const f = moving ? Math.min(1, game.moveTimer / MOVE_INTERVAL) : 1;
-    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-    const dX = (moving ? lerp(game.player.x - moving.dx, game.player.x, f) : game.player.x) * cell;
-    const dY = (moving ? lerp(game.player.y - moving.dy, game.player.y, f) : game.player.y) * cell;
-    const pcx = dX + cell / 2;
-    const pcy = dY + cell / 2;
+    const back = 1 - f;
+    const pcx = (game.player.x - (moving ? moving.dx * back : 0) + 0.5) * cell;
+    const pcy = (game.player.y - (moving ? moving.dy * back : 0) + 0.5) * cell;
 
     this.playerFx.update(game, dt, pcx, pcy);
+    this.visited.update(level.grid, game.player, t);
 
     // smooth the follow-camera toward its clamped, look-ahead target
-    const target = this.cameraTarget(game, pcx, pcy, moving);
-    const k = Math.min(1, dt / 120);
+    const target = this.target(game, pcx, pcy);
+    const k = cameraEase(dt, moving !== null);
     game.camera.x += (target.x - game.camera.x) * k;
     game.camera.y += (target.y - game.camera.y) * k;
-    const camX = game.camera.x;
-    const camY = game.camera.y;
-
-    // background fills the whole viewport (board may not cover it on big chambers)
-    ctx.clearRect(0, 0, viewW, viewH);
-    ctx.fillStyle = theme.bg;
-    ctx.fillRect(0, 0, viewW, viewH);
+    // what is drawn snaps to device pixels, so the pre-rendered board never blurs or shimmers
+    const camX = Math.round(game.camera.x * dpr) / dpr;
+    const camY = Math.round(game.camera.y * dpr) / dpr;
 
     ctx.save();
     ctx.translate(-camX, -camY);
+    this.board.draw(ctx, { x: camX, y: camY }, viewW, viewH);
 
     // cull to the visible window (+1 cell margin) for big scrolling boards
     const x0 = Math.max(0, Math.floor(camX / cell) - 1);
     const y0 = Math.max(0, Math.floor(camY / cell) - 1);
-    const x1 = Math.min(cols - 1, Math.ceil((camX + viewW) / cell) + 1);
-    const y1 = Math.min(rows - 1, Math.ceil((camY + viewH) / cell) + 1);
+    const x1 = Math.min(level.cols - 1, Math.ceil((camX + viewW) / cell) + 1);
+    const y1 = Math.min(level.rows - 1, Math.ceil((camY + viewH) / cell) + 1);
+    // is a box of cells (grown a little, for glows) anywhere in that window?
+    const near = (ax: number, ay: number, bx: number, by: number) =>
+      Math.max(ax, bx) >= x0 - 1 && Math.min(ax, bx) <= x1 + 1 &&
+      Math.max(ay, by) >= y0 - 1 && Math.min(ay, by) <= y1 + 1;
+
+    this.drawVisited(theme, cell, t, x0, y0, x1, y1);
+
+    const ex = (level.exit.x + 0.5) * cell;
+    const ey = (level.exit.y + 0.5) * cell;
+    this.portal.drawLight(ctx, ex, ey, t, cell);
+
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        const t = grid[y][x];
-        const cx = x * cell;
-        const cy = y * cell;
-        if (t === W) {
-          this.drawWall(theme, cx, cy, cell);
-        } else if (t === DOT) {
-          const p = 0.5 + 0.5 * Math.sin(game.anim.t / 240 + (x + y));
-          ctx.fillStyle = 'rgba(255,203,61,' + (0.6 + 0.35 * p) + ')';
-          ctx.shadowColor = theme.goldGlow;
-          ctx.shadowBlur = cell * 0.25;
-          starPath(ctx, cx + cell / 2, cy + cell / 2, cell * 0.14, cell * 0.06);
-          ctx.fill();
-          ctx.shadowBlur = 0;
-        } else if (t === STAR) {
-          const p = 0.5 + 0.5 * Math.sin(game.anim.t / 200);
-          const rot = game.anim.t / 900;
-          ctx.save();
-          ctx.translate(cx + cell / 2, cy + cell / 2);
-          ctx.rotate(rot);
-          ctx.fillStyle = 'rgba(255,203,61,' + (0.85 + 0.15 * p) + ')';
-          ctx.shadowColor = theme.goldGlowStrong;
-          ctx.shadowBlur = cell * 0.55;
-          starPath(ctx, 0, 0, cell * 0.34, cell * 0.15);
-          ctx.fill();
-          ctx.restore();
-          ctx.shadowBlur = 0;
-        }
+        const tile = level.grid[y][x];
+        const cx = (x + 0.5) * cell;
+        const cy = (y + 0.5) * cell;
+        if (tile === DOT) this.collectibles.drawDot(ctx, cx, cy, this.toExit[y * level.cols + x], t);
+        else if (tile === STAR) this.collectibles.drawStar(ctx, cx, cy, t, cell);
       }
     }
+
+    // air and vignette belong to the backdrop: nothing dangerous is ever dimmed by them
+    ctx.save();
+    ctx.translate(camX, camY);
+    this.ambience.draw(ctx, theme, { x: camX, y: camY }, t, cell, dpr, viewW, viewH);
+    ctx.restore();
 
     // the player's wake lies on the floor: above tiles, below everything dangerous
     this.playerFx.drawTrail(ctx, theme, cell);
 
     // spiked wall faces (mounted on the wall, pointing into the open cell)
-    for (const s of game.level.spikes) drawSpikeFace(ctx, theme, s, game.anim.t, cell);
+    for (const s of level.spikes) if (near(s.x, s.y, s.x, s.y)) drawSpikeFace(ctx, theme, s, t, cell);
 
     // dynamic hazards (above tiles, below exit/player)
-    for (const hz of hazards) drawHazard(ctx, theme, hz, game.hazardClock, game.anim.t, cell);
+    for (const hz of level.hazards) {
+      if (hazardNear(hz, near)) drawHazard(ctx, theme, hz, game.hazardClock, t, cell);
+    }
 
     // enemies (above traps so a patrol is never hidden by one)
-    for (const e of enemies) drawEnemy(ctx, theme, e, game.hazardClock, game.anim.t, cell);
+    for (const e of level.enemies) {
+      if (enemyNear(e, near)) drawEnemy(ctx, theme, e, game.hazardClock, t, cell);
+    }
 
-    // exit gate
-    const ex = exit.x * cell;
-    const ey = exit.y * cell;
-    const glow = 0.5 + 0.5 * Math.sin(game.anim.t / 200);
-    ctx.strokeStyle = theme.exit + (0.7 + 0.3 * glow) + ')';
-    ctx.lineWidth = Math.max(2, cell * 0.1);
-    ctx.shadowColor = theme.exitGlow;
-    ctx.shadowBlur = cell * 0.6;
-    ctx.strokeRect(ex + cell * 0.16, ey + cell * 0.16, cell * 0.68, cell * 0.68);
-    ctx.beginPath();
-    ctx.arc(ex + cell / 2, ey + cell / 2, cell * 0.12, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    if (near(level.exit.x, level.exit.y, level.exit.x, level.exit.y)) this.portal.draw(ctx, ex, ey, t, cell);
 
     // player glyph (interpolated between cells; position computed above for the camera)
     this.playerFx.draw(ctx, theme, cell);
@@ -168,27 +196,73 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** Draw one wall cell in the chamber's current texture style. */
-  private drawWall(theme: Theme, cx: number, cy: number, cell: number): void {
-    const ctx = this.ctx;
-    ctx.fillStyle = theme.wallFace;
-    ctx.fillRect(cx, cy, cell, cell);
-    ctx.strokeStyle = theme.wallGlow;
-    ctx.lineWidth = Math.max(1, cell * 0.06);
-    ctx.shadowColor = theme.wallGlowSoft;
-    ctx.shadowBlur = cell * 0.35;
-    if (theme.texture === 'solid') {
-      ctx.strokeRect(cx + cell * 0.06, cy + cell * 0.06, cell * 0.88, cell * 0.88);
-    } else if (theme.texture === 'hatch') {
-      ctx.strokeRect(cx + cell * 0.12, cy + cell * 0.12, cell * 0.76, cell * 0.76);
-      ctx.beginPath();
-      ctx.moveTo(cx + cell * 0.2, cy + cell * 0.8);
-      ctx.lineTo(cx + cell * 0.8, cy + cell * 0.2);
-      ctx.stroke();
-    } else {
-      // 'outline' (default / palette 0)
-      ctx.strokeRect(cx + cell * 0.12, cy + cell * 0.12, cell * 0.76, cell * 0.76);
+  /** Rebuild the trail of light through every visited cell (only when a new one was reached). */
+  private updateTrail(cell: number): void {
+    const { visited } = this;
+    const key = `${visited.revision}|${cell}`;
+    if (key === this.trailKey) return;
+    this.trailKey = key;
+    this.trail = new Path2D();
+    this.crumbs = new Path2D();
+    const rows = visited.since.length / visited.cols;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < visited.cols; x++) {
+        if (!visited.has(x, y)) continue;
+        const cx = (x + 0.5) * cell;
+        const cy = (y + 0.5) * cell;
+        // joined to its right and lower neighbours; the stub keeps a lone cell from vanishing
+        this.trail.moveTo(cx, cy);
+        this.trail.lineTo(visited.has(x + 1, y) ? cx + cell : cx + 0.01, cy);
+        if (visited.has(x, y + 1)) {
+          this.trail.moveTo(cx, cy);
+          this.trail.lineTo(cx, cy + cell);
+        }
+        if (visited.hadDot(x, y)) {
+          this.crumbs.moveTo(cx + cell * 0.035, cy);
+          this.crumbs.arc(cx, cy, cell * 0.035, 0, Math.PI * 2);
+        }
+      }
     }
-    ctx.shadowBlur = 0;
   }
+
+  /** The journey so far: visited floor stays faintly lit in the player's own colour. */
+  private drawVisited(theme: Theme, cell: number, t: number, x0: number, y0: number, x1: number, y1: number): void {
+    const { ctx, visited } = this;
+    this.updateTrail(cell);
+    ctx.strokeStyle = `rgb(${theme.litRgb})`;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // nested widths: brightest along the middle of the way, soft toward its sides
+    for (const [w, a] of TRAIL_PASSES) {
+      ctx.globalAlpha = a;
+      ctx.lineWidth = w * cell;
+      ctx.stroke(this.trail);
+    }
+    // a pinprick where each dot was, so the trail of crumbs reads as "lit", not as "gone"
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = theme.neon;
+    ctx.fill(this.crumbs);
+    // cells just crossed glow for a moment before settling
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const since = visited.since[y * visited.cols + x];
+        if (since < 0 || t - since >= LIT_FADE) continue;
+        ctx.globalAlpha = (1 - (t - since) / LIT_FADE) ** 2;
+        drawSprite(ctx, this.flash!, (x + 0.5) * cell, (y + 0.5) * cell);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+type BoxTest = (ax: number, ay: number, bx: number, by: number) => boolean;
+
+function hazardNear(h: Hazard, near: BoxTest): boolean {
+  // one cell back for wall-mounted emitters, one past the end for impacts
+  const a = Math.max(1, h.length);
+  return near(h.x - h.dx, h.y - h.dy, h.x + h.dx * a, h.y + h.dy * a);
+}
+
+function enemyNear(e: Enemy, near: BoxTest): boolean {
+  return e.path.some((c) => near(c.x, c.y, c.x, c.y));
 }
