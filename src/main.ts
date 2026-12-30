@@ -1,7 +1,6 @@
 import './styles.css';
-import { createGame, loadChamber } from './game/state';
+import { createGame, freshLevel, loadChamber } from './game/state';
 import type { Game } from './game/state';
-import { STARS_PER_LEVEL } from './game/constants';
 import { tryStartMove } from './game/movement';
 import type { MovementHandlers } from './game/movement';
 import { startLoop } from './game/loop';
@@ -9,14 +8,22 @@ import { Renderer } from './render/canvas';
 import { attachKeyboard } from './input/keyboard';
 import { attachTouch } from './input/touch';
 import { blip } from './audio/blip';
-import { showOverlay, hideOverlay } from './ui/overlays';
-import { updateHud } from './ui/hud';
-import { showWorldMap } from './ui/worldmap';
-import { loadProgress, recordWin } from './storage/progress';
+import { hideOverlay } from './ui/overlays';
+import { setScreen, updateHud, updateMapHud } from './ui/hud';
+import { advanceJourney, journeyProgress, loadJourney, updateJourneyStars } from './ui/journey';
+import { showDeathScreen, showWinScreen } from './ui/screens';
+import { shortcutFor } from './ui/shortcuts';
+import { showWorldMap, stepMapFocus } from './ui/worldmap';
+import { applyZoneTheme } from './ui/zone-theme';
+import { layoutFromQuery } from './ui/preview';
+import { highestUnlocked, loadProgress, recordWin } from './storage/progress';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const stage = document.getElementById('stage') as HTMLElement;
-const footHint = document.getElementById('footHint') as HTMLElement;
+const mapBtn = document.getElementById('toMap') as HTMLButtonElement;
+
+/** `?layout=…` preview: read here, not wired into generation yet. */
+export const previewLayout = layoutFromQuery(location.search);
 
 const game: Game = createGame(0);
 const renderer = new Renderer(canvas, stage);
@@ -25,56 +32,88 @@ let progress = loadProgress();
 function startChamber(idx: number): void {
   hideOverlay();
   loadChamber(game, idx);
+  applyZoneTheme(game.theme);
+  setScreen('play'); // before resize: the header changes height with the screen
   renderer.resize(game);
   updateHud(game);
+  loadJourney(game);
   game.state = 'playing';
-  footHint.textContent = 'Grab all 3 stars, then slide into the purple gate.';
 }
 
 function openWorldMap(): void {
   game.state = 'map';
-  footHint.textContent = 'Select a chamber to enter.';
+  setScreen('map');
+  updateMapHud(progress);
   showWorldMap(progress, startChamber);
 }
+
+const retry = () => startChamber(game.levelIndex);
+const next = () => startChamber(game.levelIndex + 1);
 
 const handlers: MovementHandlers = {
   onStarsChanged() {
     updateHud(game);
+    updateJourneyStars(game);
   },
-  onDie() {
+  onAdvance() {
+    advanceJourney(game);
+  },
+  onDie(cause = 'hazard') {
     game.state = 'dead';
     game.moving = null;
     blip(140, 0.25, 'sawtooth');
-    showOverlay(`<h2 style="color:var(--spike)">Impaled</h2>
-      <p>A hazard caught the glyph. Watch the spikes, darts, puffers and saws — time your slides.</p>
-      <button id="retryBtn">Retry Chamber</button>
-      <button id="mapBtn">World Map</button>`);
-    (document.getElementById('retryBtn') as HTMLButtonElement).onclick = () =>
-      startChamber(game.levelIndex);
-    (document.getElementById('mapBtn') as HTMLButtonElement).onclick = openWorldMap;
+    showDeathScreen({
+      cause,
+      progress: journeyProgress(game),
+      onRetry: retry,
+      onMap: openWorldMap,
+    });
   },
   onWin() {
     game.state = 'win';
     game.moving = null;
     blip(880, 0.12);
-    const perfect = game.starsGot === STARS_PER_LEVEL && game.dotsLeft === 0;
-    const filled = '★'.repeat(game.starsGot);
-    const empty = '☆'.repeat(STARS_PER_LEVEL - game.starsGot);
-    const dotsTotal = game.level.dotsTotal;
-    progress = recordWin(progress, game.levelIndex, game.starsGot, game.dotsLeft === 0);
-    showOverlay(`<h2>${perfect ? 'Perfect Chamber' : 'Chamber Cleared'}</h2>
-      <div class="stars-row" style="color:var(--gold)">${filled}<span style="opacity:.3">${empty}</span></div>
-      <p>Star-dots: <span class="stat">${dotsTotal - game.dotsLeft} / ${dotsTotal}</span></p>
-      <button id="nextBtn">Next Chamber →</button>
-      <button id="mapBtn">World Map</button>`);
-    (document.getElementById('nextBtn') as HTMLButtonElement).onclick = () =>
-      startChamber(game.levelIndex + 1);
-    (document.getElementById('mapBtn') as HTMLButtonElement).onclick = openWorldMap;
+    const { levelIndex, starsGot, dotsLeft } = game;
+    const { dotsTotal } = game.level;
+    progress = recordWin(progress, levelIndex, starsGot, dotsLeft === 0);
+    showWinScreen({
+      chamber: levelIndex,
+      stars: starsGot,
+      dots: dotsTotal - dotsLeft,
+      dotsTotal,
+      onNext: next,
+      onRetry: retry,
+      onMap: openWorldMap,
+    });
+    // Build the next chamber behind the win screen, once its stars have landed, so moving on is
+    // as quick as a retry.
+    setTimeout(() => {
+      if (game.state === 'win') freshLevel(levelIndex + 1);
+    }, 1200);
   },
 };
 
-attachKeyboard((dx, dy) => tryStartMove(game, dx, dy, handlers));
+attachKeyboard((dx, dy) => {
+  if (game.state === 'map') stepMapFocus(dx > 0 || dy < 0 ? 1 : -1);
+  else tryStartMove(game, dx, dy, handlers);
+});
 attachTouch(stage, (dx, dy) => tryStartMove(game, dx, dy, handlers));
+mapBtn.onclick = openWorldMap;
+
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const action = shortcutFor(game.state, e.code);
+  if (!action) return;
+  // a focused button answers Enter/Space by itself
+  const onButton = document.activeElement instanceof HTMLButtonElement;
+  if (onButton && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) return;
+  e.preventDefault();
+  if (action === 'enter') startChamber(highestUnlocked(progress));
+  else if (action === 'retry') retry();
+  else if (action === 'next') next();
+  else openWorldMap();
+});
+
 window.addEventListener('resize', () => {
   if (game.state === 'playing') renderer.resize(game);
 });
