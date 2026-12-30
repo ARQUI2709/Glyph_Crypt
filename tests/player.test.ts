@@ -20,6 +20,7 @@ function makeLevel(rows: string[]): Game['level'] {
     exit: { x: 0, y: 0 },
     spikes: [],
     hazards: [],
+    enemies: [],
   } as unknown as Game['level'];
 }
 
