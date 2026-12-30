@@ -5,6 +5,7 @@ import { roomsMaze, carveDeadEndStub, enforceRunCap, longestRun, MAX_RUN, type R
 import { slideCoverage, isEscapable } from './coverage';
 import { buildRoute } from './route';
 import { placeHazards, pruneForRoute } from './hazards';
+import { placeEnemies } from './enemies';
 
 export const STARS_PER_LEVEL = 3;
 
@@ -119,7 +120,7 @@ export function buildLevel(idx: number, rng: Rng = mulberry32(chamberSeed(idx)))
     const { data, valid } = buildChamberOnce(idx, rng);
     last = data;
     // Only ship a chamber whose terrain passed every rule-gate AND is spike-aware winnable.
-    if (valid && isWinnable(data)) return data;
+    if (valid && isWinnable(data)) return { ...data, enemies: placeEnemies(data, idx) };
   }
   return last;
 }

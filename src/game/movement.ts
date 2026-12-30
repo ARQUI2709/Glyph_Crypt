@@ -1,6 +1,8 @@
 import type { Game } from './state';
+import type { Enemy } from '../core/types';
 import { W, FLOOR, DOT, STAR } from '../core/types';
 import { hazardCellsAt } from '../core/hazards';
+import { enemyCellAt } from '../core/enemies';
 import { blip } from '../audio/blip';
 
 /** What killed the player — lets the death screen say something useful. */
@@ -79,10 +81,31 @@ export function onEnter(game: Game, h: MovementHandlers): void {
   }
 }
 
+/** The longest a single frame may advance the clock (see the `dt` cap in loop.ts). */
+const MAX_FRAME_MS = 50;
+
 /**
- * Kill the player if their cell currently intersects any lethal hazard cell. Called both on
- * entering a tile and every frame from the loop (so a hazard moving onto a still player also
- * connects). Returns true if it triggered death.
+ * Does the enemy touch the player right now? Either it is on the player's cell, or the two have
+ * just traded cells: gliding head-on, the player can step a→b in the very frame the enemy steps
+ * b→a, so at no check do they share a cell even though they passed through each other.
+ *
+ * Looking back one frame is exact, not just cautious: had the trade happened any earlier, the two
+ * would have shared a cell at the previous check and the player would already be dead.
+ */
+function touchesEnemy(game: Game, e: Enemy): boolean {
+  const { x, y } = game.player;
+  const now = enemyCellAt(e, game.hazardClock);
+  if (now.x === x && now.y === y) return true;
+  if (!game.moving) return false;
+  if (now.x !== x - game.moving.dx || now.y !== y - game.moving.dy) return false;
+  const before = enemyCellAt(e, game.hazardClock - MAX_FRAME_MS);
+  return before.x === x && before.y === y;
+}
+
+/**
+ * Kill the player if they touch a lethal hazard cell or an enemy. Called both on entering a tile
+ * and every frame from the loop (so a danger moving onto a still player also connects). Returns
+ * true if it triggered death.
  */
 export function checkHazards(game: Game, h: MovementHandlers): boolean {
   if (game.state !== 'playing') return false;
@@ -93,6 +116,12 @@ export function checkHazards(game: Game, h: MovementHandlers): boolean {
         h.onDie('hazard');
         return true;
       }
+    }
+  }
+  for (const e of game.level.enemies) {
+    if (touchesEnemy(game, e)) {
+      h.onDie('enemy');
+      return true;
     }
   }
   return false;
