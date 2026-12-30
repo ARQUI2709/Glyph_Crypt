@@ -15,7 +15,7 @@ import { buildRoute } from '../src/core/route';
 import { mulberry32, rint } from '../src/core/rng';
 import { buildSlideMap, solveTimed, ThreatTimeline, TICK_MS, REACTION_TICKS, type Move } from '../src/core/timedsearch';
 import { DOT, EXIT, FLOOR, STAR, W } from '../src/core/types';
-import type { Enemy, Grid, LevelData, Vec } from '../src/core/types';
+import type { Enemy, Grid, Layout, LevelData, Vec } from '../src/core/types';
 import { checkHazards, stepSlide, tryStartMove, type MovementHandlers } from '../src/game/movement';
 import { MOVE_INTERVAL } from '../src/game/constants';
 import type { Game } from '../src/game/state';
@@ -58,7 +58,9 @@ const crawler: Enemy = {
 // Chambers are pure, so build each once.
 const CHAMBERS = 40;
 const chambers: LevelData[] = Array.from({ length: CHAMBERS }, (_, i) => buildLevel(i));
-const populated = chambers.map((level, idx) => ({ level, idx })).filter(({ level }) => level.enemies.length > 0);
+const withEnemies = (levels: LevelData[]) =>
+  levels.map((level, idx) => ({ level, idx })).filter(({ level }) => level.enemies.length > 0);
+const populated = withEnemies(chambers);
 
 /** Everything that moves in a level, as the search sees it. */
 function threatsOf(level: LevelData, reaction = REACTION_TICKS): ThreatTimeline {
@@ -311,26 +313,32 @@ function playRun(level: LevelData, run: Move[], reaction: number, seed: number) 
 }
 
 describe('fairness with everything moving', () => {
-  it('every populated chamber can be won with all 3 stars, whenever the player sets off', () => {
-    for (const { level, idx } of populated) {
-      const map = buildSlideMap(level);
-      // A chamber whose traps alone are tight is held to the slack it has (see placeEnemies).
-      const reaction = solveTimed(map, threatsOf({ ...level, enemies: [] })) ? REACTION_TICKS : REACTION_TICKS / 2;
-      const threats = threatsOf(level, reaction);
-      for (const from of [0, 97, 291, 582]) {
-        const run = solveTimed(map, threats, from);
-        expect(run, `chamber ${idx} from tick ${from}`).not.toBeNull();
-        // ...and the proof holds in the real game, for a player with human timing.
-        for (const seed of [1, 2, 3]) {
-          expect(playRun(level, run!, reaction, seed), `chamber ${idx} from tick ${from}`).toEqual({
-            state: 'win',
-            stars: 3,
-            cause: undefined,
-          });
+  it.each<Layout>(['rooms', 'ascent', 'descent', 'serpent'])(
+    'every populated chamber can be won with all 3 stars, whenever the player sets off: %s',
+    (layout) => {
+      const levels =
+        layout === 'rooms' ? chambers : Array.from({ length: 30 }, (_, i) => buildLevel(i, undefined, layout));
+      for (const { level, idx } of withEnemies(levels)) {
+        const map = buildSlideMap(level);
+        // A chamber whose traps alone are tight is held to the slack it has (see placeEnemies).
+        const reaction = solveTimed(map, threatsOf({ ...level, enemies: [] })) ? REACTION_TICKS : REACTION_TICKS / 2;
+        const threats = threatsOf(level, reaction);
+        for (const from of [0, 97, 291, 582]) {
+          const run = solveTimed(map, threats, from);
+          expect(run, `chamber ${idx} from tick ${from}`).not.toBeNull();
+          // ...and the proof holds in the real game, for a player with human timing.
+          for (const seed of [1, 2, 3]) {
+            expect(playRun(level, run!, reaction, seed), `chamber ${idx} from tick ${from}`).toEqual({
+              state: 'win',
+              stars: 3,
+              cause: undefined,
+            });
+          }
         }
       }
-    }
-  });
+    },
+    30_000,
+  );
 
   it('never threatens the entrance', () => {
     for (const { level } of populated) {

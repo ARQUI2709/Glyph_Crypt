@@ -1,5 +1,5 @@
 import './styles.css';
-import { createGame, freshLevel, loadChamber } from './game/state';
+import { createGame, freshLevel, loadChamber, setLayout } from './game/state';
 import type { Game } from './game/state';
 import { tryStartMove } from './game/movement';
 import type { MovementHandlers } from './game/movement';
@@ -22,8 +22,9 @@ const canvas = document.getElementById('c') as HTMLCanvasElement;
 const stage = document.getElementById('stage') as HTMLElement;
 const mapBtn = document.getElementById('toMap') as HTMLButtonElement;
 
-/** `?layout=…` preview: read here, not wired into generation yet. */
-export const previewLayout = layoutFromQuery(location.search);
+// `?layout=…` previews another way of laying out the chambers.
+const previewLayout = layoutFromQuery(location.search);
+if (previewLayout) setLayout(previewLayout);
 
 const game: Game = createGame(0);
 const renderer = new Renderer(canvas, stage);

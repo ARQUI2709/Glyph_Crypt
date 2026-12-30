@@ -123,7 +123,7 @@ const ENEMY_SALT = 0x5bd1e995;
 const WISP_LENGTHS = [5, 6, 7, 8, 9]; // patrol length in cells
 const WISP_WALKS = 90; // random patrols drawn per wisp before ranking
 const CRAWLER_LOOP: [number, number] = [6, 22]; // min/max cells round a loop
-const MAX_TRIALS = 12; // best-ranked patrols put to the (costly) fairness proof per enemy
+const MAX_TRIALS = 40; // best-ranked patrols put to the (costly) fairness proof per enemy
 const START_CLEARANCE = 3; // cells kept clear around the entrance
 /** Clocks (in ticks) the proof is repeated from, because nobody leaves the entrance at exactly
  *  t = 0. Spaced just under the longest wait a proof allows, so whenever the player sets off

@@ -1,4 +1,4 @@
-import type { GameState, LevelData, Vec } from '../core/types';
+import type { GameState, Layout, LevelData, Vec } from '../core/types';
 import { buildLevel, STARS_PER_LEVEL } from '../core/level';
 import { themeForChamber, type Theme } from '../render/theme';
 
@@ -19,6 +19,15 @@ export interface Game {
   theme: Theme; // per-chamber palette/texture, rotated by themeForChamber
 }
 
+let layout: Layout = 'rooms';
+
+/** Choose how chambers are laid out from now on (drops the chambers already built). */
+export function setLayout(next: Layout): void {
+  if (next === layout) return;
+  layout = next;
+  built.clear();
+}
+
 const built = new Map<number, LevelData>();
 
 /**
@@ -30,7 +39,7 @@ export function freshLevel(idx: number): LevelData {
   let level = built.get(idx);
   if (!level) {
     if (built.size >= 3) built.delete(built.keys().next().value!); // oldest first
-    built.set(idx, (level = buildLevel(idx)));
+    built.set(idx, (level = buildLevel(idx, undefined, layout)));
   }
   return { ...level, grid: level.grid.map((row) => [...row]) };
 }

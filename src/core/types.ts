@@ -1,3 +1,5 @@
+import type { Route } from './route';
+
 // Tile model: single-char constants mutated in place on the grid (preserved from the
 // original MVP). Coordinates are (x, y) = (col, row); grid is indexed grid[y][x].
 export const W = '#';
@@ -66,6 +68,16 @@ export interface Enemy {
   phase: number; // 0..1 seeded offset into its full patrol cycle
 }
 
+/** How a chamber is laid out: scattered rooms, or one of the journey layouts of `course.ts`. */
+export type Layout = 'rooms' | 'ascent' | 'descent' | 'serpent';
+
+/** One stretch of a journey chamber: the rows it spans (inclusive) and the shape it was drawn as. */
+export interface CourseSection {
+  y0: number;
+  y1: number;
+  kind: string;
+}
+
 /** A built, playable chamber. Mutated in place during play (dots become FLOOR, etc.). */
 export interface LevelData {
   grid: Grid;
@@ -78,6 +90,10 @@ export interface LevelData {
   hazards: Hazard[];
   enemies: Enemy[];
   dotsTotal: number;
+  /** Journey layouts only: the stretches in travel order (first = entrance, last = portal). */
+  sections?: CourseSection[];
+  /** Journey layouts only: the clearing walk the chamber was populated around. */
+  route?: Route;
 }
 
 export type GameState = 'menu' | 'map' | 'playing' | 'dead' | 'win';
