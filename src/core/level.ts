@@ -1,10 +1,11 @@
-import type { Grid, HazardKind, LevelData, Rng, SpikeFace, Vec } from './types';
+import type { Grid, Hazard, HazardKind, Layout, LevelData, Rng, SpikeFace, Vec } from './types';
 import { W, FLOOR, DOT, STAR, EXIT } from './types';
 import { mulberry32, rint, chamberSeed } from './rng';
 import { roomsMaze, carveDeadEndStub, enforceRunCap, longestRun, MAX_RUN, type Room } from './maze';
 import { slideCoverage, isEscapable } from './coverage';
-import { buildRoute } from './route';
-import { placeHazards, pruneForRoute } from './hazards';
+import { buildRoute, dirSteps, slideTable, type SlideTable } from './route';
+import { buildCourse, shuffle, COURSE_COLS, type Course } from './course';
+import { footprint, placeHazards, pruneForRoute } from './hazards';
 
 export const STARS_PER_LEVEL = 3;
 
@@ -112,8 +113,16 @@ export function everyRoomHasCollectible(grid: Grid, rooms: Room[]): boolean {
  * Wrapped in a winnability gate: spikes/hazards can in principle conspire to make a chamber
  * un-completable, so we re-roll (advancing the shared RNG) until {@link isWinnable} confirms a
  * real spike-aware run collects all 3 stars and reaches the exit. Still deterministic per idx.
+ *
+ * `layout` picks how the terrain is laid out: the default 'rooms', or one of the journey layouts
+ * (see `course.ts`), which chain distinct stretches from the entrance to a portal at the far end.
  */
-export function buildLevel(idx: number, rng: Rng = mulberry32(chamberSeed(idx))): LevelData {
+export function buildLevel(
+  idx: number,
+  rng: Rng = mulberry32(chamberSeed(idx)),
+  layout: Layout = 'rooms',
+): LevelData {
+  if (layout !== 'rooms') return buildJourney(idx, rng, layout);
   let last!: LevelData;
   for (let attempt = 0; attempt < 24; attempt++) {
     const { data, valid } = buildChamberOnce(idx, rng);
@@ -275,6 +284,200 @@ function buildChamberOnce(idx: number, rng: Rng): { data: LevelData; valid: bool
     data: { grid: g, rows, cols, start, exit, stars, spikes, hazards, enemies: [], dotsTotal },
     valid,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Journey layouts: populate a course section by section.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Populate a journey course: dots along the clearing walk, one star per third of the way, then
+ * spikes and hazards spread over the sections with rising intensity. The first section stays calm.
+ */
+function buildJourney(idx: number, rng: Rng, layout: Exclude<Layout, 'rooms'>): LevelData {
+  const course = buildCourse(idx, layout, rng);
+  const { grid, start, exit, stars, sections, route } = course;
+  let dotsTotal = 0;
+  for (const row of grid)
+    for (let x = 0; x < row.length; x++)
+      if (row[x] !== W) {
+        row[x] = DOT;
+        dotsTotal++;
+      }
+  for (const s of stars) grid[s.y][s.x] = STAR;
+  grid[start.y][start.x] = FLOOR;
+  grid[exit.y][exit.x] = EXIT;
+  dotsTotal -= stars.length + 2;
+
+  const spikes = placeJourneySpikes(course, Math.min(3 + idx, 4 * sections.length), rng);
+  const hazards = placeJourneyHazards(course, idx, rng);
+  const rows = grid.length;
+  return { grid, rows, cols: COURSE_COLS, start, exit, stars, spikes, hazards, enemies: [], dotsTotal, sections, route };
+}
+
+/**
+ * Give one more thing to the section that most lacks it: `take` tries a section and says whether
+ * it had room. Shares grow along the way, so later sections end up with more, and the first one
+ * always stays calm. `load` counts what each section has got. False when no section has room.
+ */
+function dealToSection(load: number[], take: (section: number) => boolean): boolean {
+  const n = load.length;
+  const need = (i: number) => (load[i] + 1) / (1 + i / n);
+  const queue = load.map((_, i) => i).slice(1).sort((a, b) => need(a) - need(b) || b - a);
+  const taker = queue.find(take);
+  if (taker === undefined) return false;
+  load[taker]++;
+  return true;
+}
+
+/** Slide distances (in moves) from `from` over the whole board, never stopping on a spike. */
+function safeDistances(t: SlideTable, from: number, spiked: Uint8Array): Int16Array {
+  const dist = new Int16Array(t.open.length).fill(-1);
+  dist[from] = 0;
+  const queue = [from];
+  for (const p of queue)
+    for (let d = 0; d < 4; d++) {
+      const e = t.end[p * 4 + d];
+      if (e === p || dist[e] >= 0 || spiked[e * 4 + d]) continue;
+      dist[e] = dist[p] + 1;
+      queue.push(e);
+    }
+  return dist;
+}
+
+/** Can the player get back to the entrance, spikes and all, from everywhere they can get to? */
+function neverTrapped(t: SlideTable, start: number, spiked: Uint8Array): boolean {
+  const dist = safeDistances(t, start, spiked);
+  const into = new Map<number, number[]>();
+  for (let p = 0; p < dist.length; p++) {
+    if (dist[p] < 0) continue;
+    for (let d = 0; d < 4; d++) {
+      const e = t.end[p * 4 + d];
+      if (e === p || spiked[e * 4 + d]) continue;
+      if (into.has(e)) into.get(e)!.push(p);
+      else into.set(e, [p]);
+    }
+  }
+  const home = new Set([start]);
+  for (const c of home) for (const p of into.get(c) ?? []) home.add(p);
+  return dist.every((v, c) => v < 0 || home.has(c));
+}
+
+/** Most extra moves spikes may make a star cost on the way to the portal. */
+const MAX_DETOUR = 8;
+
+/**
+ * Spiked faces for a journey. Never one the clearing walk stops against, and none on the resting
+ * corners between sections. Each is only kept if the shortest way to the portal stays as short,
+ * every star stays a short detour, and nobody can end up trapped behind it. Faces a slide can really end on come first: those are
+ * the wrong turns worth fearing. Then walls beside a resting stop, and last the ones that only
+ * dress a lane the player glides along.
+ */
+function placeJourneySpikes(course: Course, count: number, rng: Rng): SpikeFace[] {
+  const { grid, start, exit, gates, stars, sections, route } = course;
+  const open = Uint8Array.from(grid.flat(), (tile) => (tile === W ? 0 : 1));
+  const t = slideTable(open, COURSE_COLS);
+  const id = (v: Vec) => v.y * COURSE_COLS + v.x;
+  const steps = dirSteps(COURSE_COLS);
+  const reserved = new Set([start, exit, ...gates, ...stars].map(id));
+  const arrivals = new Set(route.arrivals.map((a) => a.x + ',' + a.y + ',' + a.dx + ',' + a.dy));
+  const spiked = new Uint8Array(open.length * 4);
+  const reach = safeDistances(t, id(start), spiked);
+  const best = reach[id(exit)];
+  /** Extra moves each star costs on the way to the portal, with the spikes placed so far. */
+  const detours = () => {
+    const out = safeDistances(t, id(start), spiked);
+    return stars.map((s) => {
+      const there = out[id(s)];
+      return there < 0 ? Infinity : there + safeDistances(t, id(s), spiked)[id(exit)] - best;
+    });
+  };
+  const longest = detours().map((extra) => Math.max(extra, MAX_DETOUR));
+  const fair = () =>
+    safeDistances(t, id(start), spiked)[id(exit)] === best &&
+    neverTrapped(t, id(start), spiked) &&
+    detours().every((extra, i) => extra <= longest[i]);
+
+  const pools = sections.map((s) => {
+    const [dressing, beside, live]: SpikeFace[][] = [[], [], []];
+    for (let y = s.y0; y <= s.y1; y++)
+      for (let x = 1; x < COURSE_COLS - 1; x++) {
+        const c = id({ x, y });
+        if (!open[c] || reserved.has(c)) continue;
+        DIR4.forEach(([dx, dy], d) => {
+          if (open[c + steps[d]] || arrivals.has(x + ',' + y + ',' + dx + ',' + dy)) return;
+          let stoppedAt = false; // can a slide that starts at some stop end here?
+          for (let q = c - steps[d]; open[q] && !stoppedAt; q -= steps[d]) stoppedAt = reach[q] >= 0;
+          (stoppedAt ? live : reach[c] >= 0 ? beside : dressing).push({ x, y, dx, dy });
+        });
+      }
+    return [dressing, beside, live].flatMap((faces) => shuffle(faces, rng)); // popped from the end
+  });
+
+  const spikes: SpikeFace[] = [];
+  const mount = (i: number): boolean => {
+    while (pools[i].length) {
+      const s = pools[i].pop()!;
+      const slot = id(s) * 4 + DIR4.findIndex(([dx, dy]) => dx === s.dx && dy === s.dy);
+      spiked[slot] = 1;
+      if (fair()) {
+        spikes.push(s);
+        return true;
+      }
+      spiked[slot] = 0;
+    }
+    return false;
+  };
+  const load = sections.map(() => 0);
+  while (spikes.length < count && dealToSection(load, mount));
+  return spikes;
+}
+
+/** Hazard kinds from the hardest to find a place for to the easiest. */
+const PICKIEST_FIRST: HazardKind[] = ['saw', 'dart', 'puffer'];
+
+/**
+ * Hazards for a journey, one at a time through the same {@link placeHazards} / {@link pruneForRoute}
+ * rules as every chamber, but asking section by section so they spread along the way. The unlocked
+ * kinds get equal shares of the budget, the pickiest first, or puffers (which fit in any corridor)
+ * would take every slot.
+ */
+function placeJourneyHazards(course: Course, idx: number, rng: Rng): Hazard[] {
+  const { grid, start, exit, gates, stars, sections, route } = course;
+  const kinds = shuffle(unlockedHazards(idx), rng);
+  const wanted = Array.from({ length: dynamicBudget(idx) }, (_, k) => kinds[k % kinds.length]);
+  wanted.sort((a, b) => PICKIEST_FIRST.indexOf(a) - PICKIEST_FIRST.indexOf(b));
+  const reserved: Vec[] = [start, exit, ...stars, ...route.stops];
+  // The walk split at the gates, and each stretch alone on an otherwise solid board.
+  const stages = sections.map((_, i) => {
+    const from = i === 0 ? start : gates[i - 1];
+    const [y0, y1] = [Math.min(from.y, gates[i].y), Math.max(from.y, gates[i].y)];
+    return {
+      // the next stretch may share the gate's row: only the gate itself belongs to this one
+      grid: grid.map((row, y) =>
+        row.map((tile, x) => (y < y0 || y > y1 || (y === gates[i].y && x !== gates[i].x) ? W : tile)),
+      ),
+      segments: route.segments.filter((seg) => seg.every((c) => c.y >= y0 && c.y <= y1)),
+    };
+  });
+  let hazards: Hazard[] = [];
+  const load = sections.map(() => 0);
+  const evenLoad = Math.ceil(wanted.length / Math.max(1, sections.length - 1));
+  for (const kind of wanted) {
+    const mount = (k: HazardKind, most: number) => (i: number): boolean => {
+      if (load[i] >= most) return false;
+      const taken = [...reserved, ...hazards.flatMap(footprint)];
+      const found = placeHazards(stages[i].grid, rng, [k], 1, taken, stages[i]);
+      const kept = pruneForRoute([...hazards, ...found], route.segments, route.stops);
+      if (kept.length <= hazards.length) return false;
+      hazards = kept;
+      return true;
+    };
+    // no room for that kind? then whichever other kind fits, and only then a crowded section
+    const choices = [kind, ...kinds.filter((k) => k !== kind)];
+    [evenLoad, Infinity].some((most) => choices.some((k) => dealToSection(load, mount(k, most))));
+  }
+  return hazards;
 }
 
 /**

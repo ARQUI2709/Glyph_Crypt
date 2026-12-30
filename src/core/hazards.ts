@@ -109,7 +109,7 @@ export function sawRender(h: Hazard, t: number): { dist: number } {
 const CROSS_MS = 40;
 
 /** Every cell a hazard could EVER be lethal on, ignoring timing (its spatial footprint). */
-function footprint(h: Hazard): Vec[] {
+export function footprint(h: Hazard): Vec[] {
   if (h.kind === 'puffer') return h.cells ?? [{ x: h.x, y: h.y }];
   const out: Vec[] = [];
   for (let i = 0; i < h.length; i++) out.push({ x: h.x + h.dx * i, y: h.y + h.dy * i });
