@@ -19,10 +19,26 @@ export interface Game {
   theme: Theme; // per-chamber palette/texture, rotated by themeForChamber
 }
 
+const built = new Map<number, LevelData>();
+
+/**
+ * A playable copy of chamber `idx`. Generation can take a noticeable moment (it re-rolls until
+ * every gate passes) and is deterministic, so the last few builds are kept: a retry only copies the
+ * grid, the one part of a level that play mutates.
+ */
+export function freshLevel(idx: number): LevelData {
+  let level = built.get(idx);
+  if (!level) {
+    if (built.size >= 3) built.delete(built.keys().next().value!); // oldest first
+    built.set(idx, (level = buildLevel(idx)));
+  }
+  return { ...level, grid: level.grid.map((row) => [...row]) };
+}
+
 /** Load a chamber into the runtime (fresh deterministic layout for `idx`). */
 export function loadChamber(game: Game, idx: number): void {
   game.levelIndex = idx;
-  game.level = buildLevel(idx);
+  game.level = freshLevel(idx);
   game.player = { ...game.level.start };
   game.moving = null;
   game.moveTimer = 0;
@@ -35,7 +51,7 @@ export function loadChamber(game: Game, idx: number): void {
 
 export function createGame(idx = 0): Game {
   const game: Game = {
-    level: buildLevel(idx),
+    level: freshLevel(idx),
     levelIndex: idx,
     player: { x: 1, y: 1 },
     moving: null,

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Glyph Crypt</title>
-<meta name="description" content="A neon slide-maze arcade game — sweep the dots, grab 3 stars, reach the gate.">
+<meta name="description" content="A neon slide-maze arcade game — sweep the dots, grab 3 stars, reach the portal.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,19 +12,46 @@
 <link rel="stylesheet" href="/src/styles.css">
 </head>
 <body>
-<div id="app">
-  <div class="hud">
-    <div><div class="label">Chamber</div><div class="value" id="lvl">1</div></div>
-    <div class="title">Glyph Crypt</div>
-    <div style="text-align:right"><div class="label">Stars</div><div class="value gold" id="stars">0 / 3</div></div>
-  </div>
+<!-- Icon sprite: every UI icon is drawn here once and referenced with <use>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.6l2.75 6.05 6.6.72-4.93 4.44 1.38 6.5L12 17.02l-5.8 3.29 1.38-6.5L2.65 9.37l6.6-.72z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="5" y="11" width="14" height="9.5" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M8 19h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="5" cy="19" r="2.6" fill="currentColor"/><circle cx="18.4" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <radialGradient id="g-body" cx=".35" cy=".31" r=".72"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".45" stop-color="#fff" stop-opacity=".16"/><stop offset=".72" stop-color="#060911" stop-opacity="0"/><stop offset="1" stop-color="#060911" stop-opacity=".42"/></radialGradient>
+  <symbol id="i-glyph" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="currentColor"/><circle cx="16" cy="16" r="14" fill="url(#g-body)"/><g fill="none" stroke-linecap="round"><path d="M4.5 9.8A12.9 12.9 0 0 1 21 4.1" stroke="#fff" stroke-opacity=".75" stroke-width="1.4"/><path d="M13.6 5.9L16 8.4l2.4-2.5" stroke="#060911" stroke-opacity=".5" stroke-width="1.3"/><path d="M11.7 13.6v4.2M20.3 13.6v4.2" stroke="#060911" stroke-width="3.5"/></g></symbol>
+  <symbol id="i-runes" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" pathLength="360" stroke-dasharray="70 24 .1 25.9"/></symbol>
+  <symbol id="i-spike" viewBox="0 0 48 48"><path d="M5 37L12.5 12 20 37zM16.5 37L24 7l7.5 30zM28 37l7.5-25L43 37z" fill="currentColor"/><path d="M3 41h42" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="i-saw" viewBox="0 0 48 48"><path d="M24 4l4 6.2 6.2-3.9.9 7.3 7.3.9-3.9 6.2L44 24l-6.2 4 3.9 6.2-7.3.9-.9 7.3-6.2-3.9L24 44l-4-6.2-6.2 3.9-.9-7.3-7.3-.9 3.9-6.2L4 24l6.2-4-3.9-6.2 7.3-.9.9-7.3 6.2 3.9z" fill="currentColor"/><circle cx="24" cy="24" r="6.5" fill="#060911"/></symbol>
+  <symbol id="i-enemy" viewBox="0 0 48 48"><path d="M24 2.5l4.5 10 7.5-6 .5 11C40 21 41 25 41 28.5a17 17 0 0 1-34 0C7 25 8 21 11.5 17.5l.5-11 7.5 6z" fill="currentColor"/><ellipse cx="24" cy="29" rx="11" ry="10" fill="#060911"/><path d="M16.5 30.5c1-3 3-4 5.5-4-.5 3-2.5 4.5-5.5 4zM31.5 30.5c-1-3-3-4-5.5-4 .5 3 2.5 4.5 5.5 4z" fill="#ffeec2"/></symbol>
+</svg>
 
-  <div id="stage">
+<div id="app" data-screen="map">
+  <header class="hud">
+    <div class="hud-map">
+      <h1 class="wordmark">Glyph Crypt</h1>
+      <div class="tally"><svg class="ico ico-star" aria-hidden="true"><use href="#i-star"/></svg><span id="totalStars" aria-label="stars earned">0</span></div>
+    </div>
+    <div class="hud-play">
+      <button id="toMap" class="icon-btn" aria-label="Back to the map"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg></button>
+      <div class="where"><div class="chamber-name">Chamber <span id="lvl">1</span></div><div class="zone-name" id="zone"></div></div>
+      <div class="tally"><svg class="ico ico-star" aria-hidden="true"><use href="#i-star"/></svg><span id="stars">0/3</span></div>
+    </div>
+    <div class="journey" id="journey" aria-hidden="true">
+      <span class="j-line"></span><span class="j-fill"></span>
+      <span class="j-in"></span><span class="j-portal"></span>
+      <span class="j-marker"><svg class="ico"><use href="#i-glyph"/></svg></span>
+    </div>
+  </header>
+
+  <main id="stage">
     <canvas id="c"></canvas>
     <div class="overlay" id="overlay"></div>
-  </div>
+  </main>
 
-  <div class="hint" id="footHint">Reach the gate — collect all 3 stars for a perfect run.</div>
+  <footer class="hint" id="footHint">
+    <span class="for-map">Climb the crypt, chamber by chamber.</span>
+    <span class="for-play"><span class="on-touch">Swipe</span><span class="on-keys">Arrow keys</span> to reach the portal. Stars are a bonus.</span>
+  </footer>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body>

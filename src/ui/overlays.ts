@@ -1,12 +1,15 @@
 const overlay = document.getElementById('overlay') as HTMLElement;
 
-export function showOverlay(html: string): void {
+export type OverlayKind = 'map' | 'win' | 'dead';
+
+export function showOverlay(html: string, kind: OverlayKind): void {
   overlay.innerHTML = html;
-  overlay.classList.remove('hidden');
+  overlay.className = 'overlay ' + kind;
 }
 
 export function hideOverlay(): void {
-  overlay.classList.add('hidden');
+  overlay.className = 'overlay hidden';
+  overlay.innerHTML = ''; // drop the map's DOM (and any running animation) while playing
 }
 
 /** Raw overlay element, for screens (like the world map) that build their own DOM. */
