@@ -1,25 +1,42 @@
 /**
- * Palette + glow source of truth, mirrored from the CSS custom properties in styles.css.
+ * Palette + glow source of truth.
  *
- * Zones rotate their look on a fixed cadence (inspired by the wiki's "color every 5 stages,
- * texture every 10"): `themeForChamber(idx)` swaps the neon **palette** every 5 chambers and
- * the wall **texture** every 10. The CSS `:root` block stays the base/source-of-truth for the
- * page chrome (variant 0); the renderer drives the per-chamber variants. Keep palette 0 in
- * sync with the CSS when retheming.
+ * A **zone** is five chambers with one complete palette: rock, floor, wall outline, engraved
+ * ornament and the player's neon. `themeForChamber(idx)` picks it. The CSS `:root` block mirrors
+ * zone 0 for the page chrome — keep the two in sync when retheming.
+ *
+ * Meanings never change between zones (see {@link SHARED}): gold is collectible, red/pink kills
+ * and stays put, orange kills and is alive, purple is the way out. Zone colours therefore keep
+ * clear of those: the warm zones use greyed-down outlines, and the player's neon is always a
+ * different hue from the outline around it.
  */
-export type WallTexture = 'outline' | 'solid' | 'hatch';
+
+/** What is carved into the deep rock of a zone. */
+export type WallTexture = 'runes' | 'bricks' | 'crystals' | 'spires';
 
 /** Chambers per zone — a zone is one leg of the journey, with its own name and palette. */
 export const CHAMBERS_PER_ZONE = 5;
 
 export interface Theme {
   zone: string; // display name of the zone
-  bg: string;
-  wallFace: string;
-  wallGlow: string;
+  bg: string; // darkness far from any path
+  bgRgb: string; // the same, as a bare `r,g,b`
+  wallFace: string; // rock lit by the path next to it (also the body of wall-mounted traps)
+  wallGlow: string; // the outline of the path
   wallGlowSoft: string;
+  /** Same outline as a bare `r,g,b`, for building any alpha. */
+  outlineRgb: string;
+  /** Rock right behind the outline, `r,g,b`; it fades to `bg` with depth. */
+  rockRgb: string;
+  floor: string;
+  /** Tile highlights on the floor, `r,g,b`. */
+  floorRgb: string;
   neon: string;
   neonGlow: string;
+  neonRgb: string;
+  /** Floor lit by the player's passage, `r,g,b`: the neon's hue at floor brightness. Laying the
+   *  neon itself over a floor of the opposite hue would only turn it grey. */
+  litRgb: string;
   gold: string;
   goldGlowStrong: string;
   goldGlow: string;
@@ -33,13 +50,8 @@ export interface Theme {
   texture: WallTexture;
 }
 
-// Collectible/hazard/exit colors stay constant across zones for readability; the **wall family is
-// also fixed (always blue)** so the crypt walls read the same in every chamber. Only the background
-// and player-neon family shift per zone.
+// Same in every zone, so a colour always means the same thing.
 const SHARED = {
-  wallFace: '#0e1c38',
-  wallGlow: 'rgba(47,125,240,0.85)',
-  wallGlowSoft: 'rgba(47,125,240,0.7)',
   gold: '#ffcb3d',
   goldGlowStrong: 'rgba(255,203,61,0.95)',
   goldGlow: 'rgba(255,203,61,0.8)',
@@ -52,47 +64,95 @@ const SHARED = {
   ink: '#060911',
 } as const;
 
-/**
- * Per-zone palettes rotated one per 5 chambers. Index 0 mirrors the CSS `:root`. The wall family
- * is **not** part of this — walls are always blue (see `SHARED`); only the background and player
- * neon shift per zone.
- */
-const palettes = [
-  {
-    zone: 'The Threshold',
-    bg: '#060911',
-    neon: '#25e0d8',
-    neonGlow: 'rgba(37,224,216,0.9)',
-  },
-  {
-    zone: 'Rose Catacombs',
-    bg: '#0a0713',
-    neon: '#ff7be0',
-    neonGlow: 'rgba(255,123,224,0.9)',
-  },
-  {
-    zone: 'Verdant Vault',
-    bg: '#04110d',
-    neon: '#7dffb0',
-    neonGlow: 'rgba(125,255,176,0.9)',
-  },
-  {
-    zone: 'Amber Spire',
-    bg: '#12080a',
-    neon: '#ffd36b',
-    neonGlow: 'rgba(255,211,107,0.9)',
-  },
-] as const;
-
-/** Wall textures rotated one per 10 chambers. */
-const textures: WallTexture[] = ['outline', 'solid', 'hatch'];
-
-/** Build the full theme for a chamber: palette every 5 chambers, texture every 10. */
-export function themeForChamber(idx: number): Theme {
-  const pal = palettes[Math.floor(idx / CHAMBERS_PER_ZONE) % palettes.length];
-  const texture = textures[Math.floor(idx / 10) % textures.length];
-  return { ...pal, ...SHARED, texture };
+interface Zone {
+  zone: string;
+  bg: string;
+  bgRgb: string;
+  wallFace: string;
+  outlineRgb: string;
+  rockRgb: string;
+  floor: string;
+  floorRgb: string;
+  neon: string;
+  neonRgb: string;
+  litRgb: string;
+  texture: WallTexture;
 }
 
-/** Base theme (variant 0) — kept as the default and CSS mirror. */
+const zones: Zone[] = [
+  {
+    // cold stone at the mouth of the crypt (mirrors the CSS `:root`)
+    zone: 'The Threshold',
+    bg: '#050810',
+    bgRgb: '5,8,16',
+    wallFace: '#0e1c38',
+    outlineRgb: '47,125,240',
+    rockRgb: '14,32,72',
+    floor: '#1a294b',
+    floorRgb: '150,185,255',
+    neon: '#25e0d8',
+    neonRgb: '37,224,216',
+    litRgb: '24,112,128',
+    texture: 'runes',
+  },
+  {
+    // ash-rose masonry; the mint glyph is its complement
+    zone: 'Rose Catacombs',
+    bg: '#0a060c',
+    bgRgb: '10,6,12',
+    wallFace: '#2a1826',
+    outlineRgb: '190,140,166',
+    rockRgb: '50,26,42',
+    floor: '#35243a',
+    floorRgb: '255,205,230',
+    neon: '#7dffc4',
+    neonRgb: '125,255,196',
+    litRgb: '36,112,96',
+    texture: 'bricks',
+  },
+  {
+    // deep emerald; the glyph turns chartreuse
+    zone: 'Verdant Vault',
+    bg: '#030b09',
+    bgRgb: '3,11,9',
+    wallFace: '#0b2a22',
+    outlineRgb: '44,176,132',
+    rockRgb: '8,46,36',
+    floor: '#14372d',
+    floorRgb: '160,255,215',
+    neon: '#d2ff5e',
+    neonRgb: '210,255,94',
+    litRgb: '104,124,38',
+    texture: 'crystals',
+  },
+  {
+    // weathered bronze, kept well below the brightness of real gold; the glyph is ice blue
+    zone: 'Amber Spire',
+    bg: '#0b0705',
+    bgRgb: '11,7,5',
+    wallFace: '#2b1f14',
+    outlineRgb: '168,132,92',
+    rockRgb: '50,33,18',
+    floor: '#3a2b1f',
+    floorRgb: '255,226,186',
+    neon: '#74d4ff',
+    neonRgb: '116,212,255',
+    litRgb: '36,98,134',
+    texture: 'spires',
+  },
+];
+
+/** The full theme for a chamber: one zone per {@link CHAMBERS_PER_ZONE} chambers, cycling. */
+export function themeForChamber(idx: number): Theme {
+  const z = zones[Math.floor(idx / CHAMBERS_PER_ZONE) % zones.length];
+  return {
+    ...z,
+    ...SHARED,
+    wallGlow: `rgba(${z.outlineRgb},0.85)`,
+    wallGlowSoft: `rgba(${z.outlineRgb},0.7)`,
+    neonGlow: `rgba(${z.neonRgb},0.9)`,
+  };
+}
+
+/** Base theme (zone 0) — kept as the default and CSS mirror. */
 export const theme: Theme = themeForChamber(0);
