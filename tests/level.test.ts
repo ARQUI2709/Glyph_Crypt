@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  buildLevel,
+  buildLevel as build,
   isSolvable,
   isWinnable,
   everyRoomHasCollectible,
@@ -14,6 +14,9 @@ import { buildRoute } from '../src/core/route';
 import { routeAxisMap } from '../src/core/hazards';
 import { isEscapable } from '../src/core/coverage';
 import { longestRun, MAX_RUN } from '../src/core/maze';
+
+// These rules were written for the original 'rooms' layout; the journeys have course.test.ts.
+const buildLevel = (idx: number) => build(idx, undefined, 'rooms');
 
 const openNeighbours = (grid: number[][] | string[][], p: { x: number; y: number }) =>
   [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => {

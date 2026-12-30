@@ -57,7 +57,7 @@ const crawler: Enemy = {
 
 // Chambers are pure, so build each once.
 const CHAMBERS = 40;
-const chambers: LevelData[] = Array.from({ length: CHAMBERS }, (_, i) => buildLevel(i));
+const chambers: LevelData[] = Array.from({ length: CHAMBERS }, (_, i) => buildLevel(i, undefined, 'rooms'));
 const withEnemies = (levels: LevelData[]) =>
   levels.map((level, idx) => ({ level, idx })).filter(({ level }) => level.enemies.length > 0);
 const populated = withEnemies(chambers);
@@ -177,7 +177,7 @@ describe('placeEnemies', () => {
 
   it('is deterministic, and neither reads nor changes anything but the finished level', () => {
     for (const idx of [3, 8, 13, 24]) {
-      const { enemies, ...rest } = buildLevel(idx);
+      const { enemies, ...rest } = buildLevel(idx, undefined, 'rooms');
       const bare: LevelData = { ...rest, enemies: [] };
       const before = structuredClone(bare);
       expect(placeEnemies(bare, idx)).toEqual(enemies);

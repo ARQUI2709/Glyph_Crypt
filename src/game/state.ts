@@ -1,5 +1,5 @@
 import type { GameState, Layout, LevelData, Vec } from '../core/types';
-import { buildLevel, STARS_PER_LEVEL } from '../core/level';
+import { buildLevel, DEFAULT_LAYOUT, STARS_PER_LEVEL } from '../core/level';
 import { themeForChamber, type Theme } from '../render/theme';
 
 /** Mutable runtime for an in-progress run. Mirrors the original module-level globals. */
@@ -19,7 +19,7 @@ export interface Game {
   theme: Theme; // per-chamber palette/texture, rotated by themeForChamber
 }
 
-let layout: Layout = 'rooms';
+let layout: Layout = DEFAULT_LAYOUT;
 
 /** Choose how chambers are laid out from now on (drops the chambers already built). */
 export function setLayout(next: Layout): void {

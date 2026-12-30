@@ -280,7 +280,7 @@ describe.each(LAYOUTS)('journey layout: %s', (layout) => {
   });
 });
 
-describe("the default layout, 'rooms'", () => {
+describe("the original layout, 'rooms'", () => {
   /** FNV-1a over everything the terrain and its traps are made of. */
   const fingerprint = (l: LevelData) => {
     const text = JSON.stringify([l.grid, l.start, l.exit, l.stars, l.spikes, l.hazards, l.dotsTotal]);
@@ -290,9 +290,14 @@ describe("the default layout, 'rooms'", () => {
   };
 
   it('is untouched by the journey layouts', () => {
-    const now = [0, 1, 4, 9, 15, 20].map((i) => fingerprint(buildLevel(i)));
+    const now = [0, 1, 4, 9, 15, 20].map((i) => fingerprint(buildLevel(i, undefined, 'rooms')));
     expect(now).toEqual(['33fde679', '8ad36360', 'a73b9be2', '5a868146', '22300dfc', '33c89590']);
-    expect(buildLevel(4, undefined, 'rooms')).toEqual(buildLevel(4));
-    expect(buildLevel(4).route).toBeUndefined();
+    expect(buildLevel(4, undefined, 'rooms').route).toBeUndefined();
   });
+});
+
+it('the game climbs by default', () => {
+  expect(buildLevel(4)).toEqual(buildLevel(4, undefined, 'ascent'));
+  const { start, exit } = createGame(4).level;
+  expect(start.y).toBeGreaterThan(exit.y);
 });

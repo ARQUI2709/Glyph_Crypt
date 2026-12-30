@@ -10,6 +10,9 @@ import { placeEnemies } from './enemies';
 
 export const STARS_PER_LEVEL = 3;
 
+/** How the game lays out its chambers: a climb from the entrance up to the portal. */
+export const DEFAULT_LAYOUT: Layout = 'ascent';
+
 export interface Dims {
   cols: number;
   rows: number;
@@ -115,13 +118,13 @@ export function everyRoomHasCollectible(grid: Grid, rooms: Room[]): boolean {
  * un-completable, so we re-roll (advancing the shared RNG) until {@link isWinnable} confirms a
  * real spike-aware run collects all 3 stars and reaches the exit. Still deterministic per idx.
  *
- * `layout` picks how the terrain is laid out: the default 'rooms', or one of the journey layouts
+ * `layout` picks how the terrain is laid out: the original 'rooms', or one of the journey layouts
  * (see `course.ts`), which chain distinct stretches from the entrance to a portal at the far end.
  */
 export function buildLevel(
   idx: number,
   rng: Rng = mulberry32(chamberSeed(idx)),
-  layout: Layout = 'rooms',
+  layout: Layout = DEFAULT_LAYOUT,
 ): LevelData {
   if (layout !== 'rooms') return withEnemies(buildJourney(idx, rng, layout), idx);
   let last!: LevelData;
