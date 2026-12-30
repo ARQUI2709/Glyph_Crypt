@@ -8,18 +8,11 @@ import { Ambience } from './ambience';
 import { BoardArt } from './board';
 import { Collectibles } from './collectibles';
 import { VisitedCells, walkDistance } from './journey';
-import { drawSprite, glowSprite, type Sprite } from './layer';
+import { LitTrail } from './lit-trail';
 import { Portal } from './portal';
-import type { Theme } from './theme';
 import { drawSpikeFace, drawHazard } from './traps';
 import { drawEnemy } from './enemies';
 import { PlayerFx } from './player';
-
-/** How long a freshly crossed cell stays brighter before settling into its faint tint, ms. */
-const LIT_FADE = 700;
-
-/** Width (cells) and strength of each layer of the visited trail. */
-const TRAIL_PASSES = [[0.98, 0.13], [0.85, 0.1], [0.71, 0.1], [0.56, 0.1], [0.4, 0.1]];
 
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
@@ -33,16 +26,11 @@ export class Renderer {
   private portal = new Portal();
   private collectibles = new Collectibles();
   private ambience = new Ambience();
+  private litTrail = new LitTrail();
   /** Per-chamber bookkeeping, rebuilt when `game.level` becomes another object. */
   private level: LevelData | null = null;
   private visited!: VisitedCells;
   private toExit!: Int16Array;
-  /** Trail of light through the visited cells, world px. */
-  private trail = new Path2D();
-  private crumbs = new Path2D();
-  private trailKey = '';
-  private flash: Sprite | null = null;
-  private flashKey = '';
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -80,6 +68,7 @@ export class Renderer {
       px,
       py,
       dir: game.moving,
+      dead: game.state === 'dead',
       goalY: (level.exit.y + 0.5) * cell,
       cell,
       worldW: level.cols * cell,
@@ -96,14 +85,8 @@ export class Renderer {
       this.level = level;
       this.visited = new VisitedCells(level.grid, level.start);
       this.toExit = walkDistance(level.grid, level.exit);
-      this.trailKey = '';
     }
     const { dpr, viewW, viewH } = this;
-    const flashKey = `${theme.neon}|${cell}|${dpr}`;
-    if (flashKey !== this.flashKey) {
-      this.flashKey = flashKey;
-      this.flash = glowSprite(cell * 0.8, dpr, theme.neonRgb, 0.3);
-    }
     this.board.ensure({ level, theme, cell, dpr }, viewW, viewH, chamberSeed(game.levelIndex));
     this.collectibles.ensure(theme, cell, dpr);
     this.portal.ensure(level, this.board.outline!, this.toExit, theme, cell, dpr);
@@ -150,7 +133,7 @@ export class Renderer {
       Math.max(ax, bx) >= x0 - 1 && Math.min(ax, bx) <= x1 + 1 &&
       Math.max(ay, by) >= y0 - 1 && Math.min(ay, by) <= y1 + 1;
 
-    this.drawVisited(theme, cell, t, x0, y0, x1, y1);
+    this.litTrail.draw(ctx, this.visited, theme, cell, dpr, t, [x0, y0, x1, y1]);
 
     const ex = (level.exit.x + 0.5) * cell;
     const ey = (level.exit.y + 0.5) * cell;
@@ -194,64 +177,6 @@ export class Renderer {
     this.playerFx.draw(ctx, theme, cell);
 
     ctx.restore();
-  }
-
-  /** Rebuild the trail of light through every visited cell (only when a new one was reached). */
-  private updateTrail(cell: number): void {
-    const { visited } = this;
-    const key = `${visited.revision}|${cell}`;
-    if (key === this.trailKey) return;
-    this.trailKey = key;
-    this.trail = new Path2D();
-    this.crumbs = new Path2D();
-    const rows = visited.since.length / visited.cols;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < visited.cols; x++) {
-        if (!visited.has(x, y)) continue;
-        const cx = (x + 0.5) * cell;
-        const cy = (y + 0.5) * cell;
-        // joined to its right and lower neighbours; the stub keeps a lone cell from vanishing
-        this.trail.moveTo(cx, cy);
-        this.trail.lineTo(visited.has(x + 1, y) ? cx + cell : cx + 0.01, cy);
-        if (visited.has(x, y + 1)) {
-          this.trail.moveTo(cx, cy);
-          this.trail.lineTo(cx, cy + cell);
-        }
-        if (visited.hadDot(x, y)) {
-          this.crumbs.moveTo(cx + cell * 0.035, cy);
-          this.crumbs.arc(cx, cy, cell * 0.035, 0, Math.PI * 2);
-        }
-      }
-    }
-  }
-
-  /** The journey so far: visited floor stays faintly lit in the player's own colour. */
-  private drawVisited(theme: Theme, cell: number, t: number, x0: number, y0: number, x1: number, y1: number): void {
-    const { ctx, visited } = this;
-    this.updateTrail(cell);
-    ctx.strokeStyle = `rgb(${theme.litRgb})`;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    // nested widths: brightest along the middle of the way, soft toward its sides
-    for (const [w, a] of TRAIL_PASSES) {
-      ctx.globalAlpha = a;
-      ctx.lineWidth = w * cell;
-      ctx.stroke(this.trail);
-    }
-    // a pinprick where each dot was, so the trail of crumbs reads as "lit", not as "gone"
-    ctx.globalAlpha = 0.45;
-    ctx.fillStyle = theme.neon;
-    ctx.fill(this.crumbs);
-    // cells just crossed glow for a moment before settling
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const since = visited.since[y * visited.cols + x];
-        if (since < 0 || t - since >= LIT_FADE) continue;
-        ctx.globalAlpha = (1 - (t - since) / LIT_FADE) ** 2;
-        drawSprite(ctx, this.flash!, (x + 0.5) * cell, (y + 0.5) * cell);
-      }
-    }
-    ctx.globalAlpha = 1;
   }
 }
 

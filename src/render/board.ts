@@ -1,4 +1,4 @@
-import type { LevelData, Vec } from '../core/types';
+import { W, type Grid, type LevelData, type Vec } from '../core/types';
 import { mulberry32 } from '../core/rng';
 import { CAMERA_OVERSCROLL } from '../game/constants';
 import type { Theme } from './theme';
@@ -57,6 +57,14 @@ interface BoardKey {
   dpr: number;
 }
 
+/** Is the rock the same? A retry plays another copy of the same chamber: its art need not wait for
+ *  a repaint. */
+export function sameWalls(a: Grid, b: Grid): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length || a[0].length !== b[0].length) return false;
+  return a.every((row, y) => row.every((t, x) => (t === W) === (b[y][x] === W)));
+}
+
 export class BoardArt {
   private key: BoardKey | null = null;
   private margin = { x: 0, y: 0 };
@@ -77,9 +85,10 @@ export class BoardArt {
     const margin = { x: pad(viewW, cols), y: pad(viewH, rows) + Math.ceil(CAMERA_OVERSCROLL) };
     const o = this.key;
     if (
-      o && o.level === k.level && o.theme === k.theme && o.cell === k.cell && o.dpr === k.dpr &&
-      margin.x === this.margin.x && margin.y === this.margin.y
+      o && sameWalls(o.level.grid, k.level.grid) && o.theme.zone === k.theme.zone &&
+      o.cell === k.cell && o.dpr === k.dpr && margin.x === this.margin.x && margin.y === this.margin.y
     ) {
+      this.key = k; // so that the next frame compares equal at once
       return;
     }
     this.key = k;

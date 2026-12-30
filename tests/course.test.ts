@@ -231,6 +231,8 @@ describe.each(LAYOUTS)('journey layout: %s', (layout) => {
         kinds.add(h.kind);
         expect(unlockedHazards(i)).toContain(h.kind);
         const cells = footprint(h);
+        // in the game's own layout nothing is ever drawn on top of a spiked wall
+        if (layout === 'ascent') expect(l.spikes.some((s) => cells.some((c) => key(c) === key(s)))).toBe(false);
         for (const c of cells) {
           expect(isWall(l.grid, c.x, c.y)).toBe(false);
           expect(calm.has(key(c))).toBe(false);

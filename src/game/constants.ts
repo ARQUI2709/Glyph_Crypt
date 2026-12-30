@@ -1,6 +1,9 @@
 /** Milliseconds the player spends crossing one cell while sliding. */
 export const MOVE_INTERVAL = 40;
 
+/** The longest one frame may advance the game, ms: after a stall it slows down, never skips. */
+export const MAX_FRAME_MS = 50;
+
 /** Columns that must fit the stage exactly — the generator's standard board width. */
 export const FIT_COLS = 11;
 
@@ -28,6 +31,10 @@ export const CAMERA_LOOKAHEAD = 2.5;
 /** Cells the camera leans toward the exit while the player rests, so the next stretch of the
  *  journey is what fills the screen (whichever way the chamber runs). */
 export const CAMERA_GOAL_LEAN = 1.5;
+
+/** Share of the screen height the glyph is lifted by when it dies, because the death screen covers
+ *  the lower part of the stage. */
+export const CAMERA_DEATH_LIFT = 0.2;
 
 /** Rows of solid rock the camera may show past the top/bottom of a scrolling board, so the
  *  entrance and the portal never sit jammed against the edge of the screen. */

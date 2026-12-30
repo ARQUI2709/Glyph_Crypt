@@ -35,8 +35,6 @@ export class VisitedCells {
   readonly cols: number;
   /** Time each cell was first seen visited, or −1. Indexed `y * cols + x`. */
   readonly since: Float64Array;
-  /** Bumped whenever another cell is visited, so derived drawings know when to update. */
-  revision = 0;
   private pristine: Grid;
   private last: Vec;
 
@@ -81,8 +79,6 @@ export class VisitedCells {
   private mark(x: number, y: number, now: number): void {
     if (this.pristine[y]?.[x] === undefined || this.pristine[y][x] === W) return;
     const i = y * this.cols + x;
-    if (this.since[i] >= 0) return;
-    this.since[i] = now;
-    this.revision++;
+    if (this.since[i] < 0) this.since[i] = now;
   }
 }

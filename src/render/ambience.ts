@@ -1,6 +1,6 @@
 import { mulberry32 } from '../core/rng';
 import type { Theme } from './theme';
-import { drawSprite, glowSprite, makeLayer, type Sprite } from './layer';
+import { drawSprite, freeLayer, glowSprite, makeLayer, type Layer, type Sprite } from './layer';
 
 /** Air of the crypt: a few drifting motes and a vignette. Screen space, below all danger. */
 
@@ -20,7 +20,7 @@ export class Ambience {
   private motes: Mote[];
   private sprite: Sprite | null = null;
   private key = '';
-  private vignette: HTMLCanvasElement | null = null;
+  private vignette: Layer | null = null;
 
   constructor() {
     const rng = mulberry32(7);
@@ -49,6 +49,7 @@ export class Ambience {
     if (key !== this.key) {
       this.key = key;
       this.sprite = glowSprite(cell * 0.16, dpr, theme.floorRgb, 0.9);
+      if (this.vignette) freeLayer(this.vignette);
       this.vignette = paintVignette(viewW * dpr, viewH * dpr);
     }
     for (const m of this.motes) {
@@ -58,14 +59,15 @@ export class Ambience {
       drawSprite(ctx, this.sprite!, (x * 1.1 - 0.05) * viewW, (y * 1.1 - 0.05) * viewH, m.size);
     }
     ctx.globalAlpha = 1;
-    ctx.drawImage(this.vignette!, 0, 0, viewW, viewH);
+    ctx.drawImage(this.vignette!.canvas, 0, 0, viewW, viewH);
   }
 }
 
 /** Darkened corners, baked at screen resolution: copying it is far cheaper than evaluating a
  *  full-screen gradient (or filtering a scaled picture) every frame. Sizes in device px. */
-function paintVignette(w: number, h: number): HTMLCanvasElement {
-  const { canvas, ctx } = makeLayer(w, h);
+function paintVignette(w: number, h: number): Layer {
+  const layer = makeLayer(w, h);
+  const { canvas, ctx } = layer;
   const r = Math.hypot(w, h) / 2;
   const g = ctx.createRadialGradient(w / 2, h / 2, r * 0.45, w / 2, h / 2, r);
   g.addColorStop(0, 'rgba(0,0,0,0)');
@@ -73,7 +75,7 @@ function paintVignette(w: number, h: number): HTMLCanvasElement {
   g.addColorStop(1, 'rgba(0,0,0,0.42)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  return canvas;
+  return layer;
 }
 
 function wrap(v: number): number {

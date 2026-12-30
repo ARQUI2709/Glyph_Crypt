@@ -116,7 +116,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  if (game.state === 'playing') renderer.resize(game);
+  if (game.state === 'map') return; // the next chamber fits itself to the screen
+  renderer.resize(game);
+  if (game.state !== 'playing') renderer.draw(game, 0); // resizing wiped the picture behind the panel
 });
 
 startLoop(game, renderer, handlers);

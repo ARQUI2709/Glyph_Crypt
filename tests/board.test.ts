@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { chunkLayout } from '../src/render/board';
+import { chunkLayout, sameWalls } from '../src/render/board';
 import { shimmer } from '../src/render/collectibles';
 import { rockDepth } from '../src/render/contour';
 import { placeOrnaments } from '../src/render/ornament';
 import { VisitedCells, walkDistance } from '../src/render/journey';
+import { litShape } from '../src/render/lit-trail';
 import { mulberry32 } from '../src/core/rng';
 import { buildLevel } from '../src/core/level';
 import { cellSizeFor, CELL_MIN, CELL_MAX, FIT_COLS } from '../src/game/constants';
@@ -47,6 +48,37 @@ describe('chunkLayout', () => {
       expect(seen.size).toBe((cols + 2 * margin.x) * (rows + 2 * margin.y));
       expect(seen.has('-2,-7')).toBe(true);
     }
+  });
+});
+
+describe('sameWalls', () => {
+  it('keeps the painted board for a retry, whatever was collected, but not for other rock', () => {
+    const a = board('#####', '#.S.#', '#...#', '#####');
+    expect(sameWalls(a, board('#####', '#   #', '#. .#', '#####'))).toBe(true);
+    expect(sameWalls(a, board('#####', '#.S.#', '#.#.#', '#####'))).toBe(false);
+    expect(sameWalls(a, board('#####', '#.S.#', '#####'))).toBe(false);
+  });
+});
+
+describe('litShape', () => {
+  // lit: a corridor going right from (0,0), and a 2×2 room below its end
+  const cells = new Set(['0,0', '1,0', '2,0', '1,1', '2,1']);
+  const lit = (x: number, y: number) => cells.has(x + ',' + y);
+  const sides = (x: number, y: number) => [0, 1, 2, 3].map((i) => (litShape(lit, x, y) >> i) & 1);
+  const corners = (x: number, y: number) => [4, 5, 6, 7].map((i) => (litShape(lit, x, y) >> i) & 1);
+
+  it('joins a cell to its lit neighbours, clockwise from the right', () => {
+    expect(sides(0, 0)).toEqual([1, 0, 0, 0]);
+    expect(sides(1, 0)).toEqual([1, 1, 1, 0]);
+    expect(sides(2, 1)).toEqual([0, 0, 1, 1]);
+  });
+
+  it('fills the middle of four lit cells from all four sides, and only there', () => {
+    expect(corners(1, 0)).toEqual([1, 0, 0, 0]);
+    expect(corners(2, 0)).toEqual([0, 1, 0, 0]);
+    expect(corners(2, 1)).toEqual([0, 0, 1, 0]);
+    expect(corners(1, 1)).toEqual([0, 0, 0, 1]);
+    expect(corners(0, 0)).toEqual([0, 0, 0, 0]);
   });
 });
 
@@ -123,14 +155,14 @@ describe('VisitedCells', () => {
     expect(v.has(2, 1)).toBe(false);
   });
 
-  it('bumps its revision only when something new is lit, and remembers where dots were', () => {
+  it('changes only when something new is lit, and remembers where dots were', () => {
     const g = fresh();
     const v = new VisitedCells(g, { x: 1, y: 1 });
     v.update(g, { x: 2, y: 1 }, 0);
-    const r = v.revision;
+    const before = [...v.since];
     v.update(g, { x: 1, y: 1 }, 10);
     v.update(g, { x: 2, y: 1 }, 20);
-    expect(v.revision).toBe(r);
+    expect([...v.since]).toEqual(before);
     g[1][2] = FLOOR;
     expect(v.hadDot(2, 1)).toBe(true);
     expect(v.hadDot(1, 1)).toBe(false);

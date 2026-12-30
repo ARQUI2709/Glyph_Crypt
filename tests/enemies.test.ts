@@ -13,7 +13,15 @@ import { buildLevel, isWinnable } from '../src/core/level';
 import { hazardCellsAt } from '../src/core/hazards';
 import { buildRoute } from '../src/core/route';
 import { mulberry32, rint } from '../src/core/rng';
-import { buildSlideMap, solveTimed, ThreatTimeline, TICK_MS, REACTION_TICKS, type Move } from '../src/core/timedsearch';
+import {
+  buildSlideMap,
+  roundTrips,
+  solveTimed,
+  ThreatTimeline,
+  TICK_MS,
+  REACTION_TICKS,
+  type Move,
+} from '../src/core/timedsearch';
 import { DOT, EXIT, FLOOR, STAR, W } from '../src/core/types';
 import type { Enemy, Grid, Layout, LevelData, Vec } from '../src/core/types';
 import { checkHazards, stepSlide, tryStartMove, type MovementHandlers } from '../src/game/movement';
@@ -340,6 +348,26 @@ describe('fairness with everything moving', () => {
     30_000,
   );
 
+  it.each<Layout>(['rooms', 'ascent'])(
+    'no patrol seals off a dot, or the way back to one: %s',
+    (layout) => {
+      const levels =
+        layout === 'rooms' ? chambers : Array.from({ length: CHAMBERS }, (_, i) => buildLevel(i, undefined, layout));
+      for (const { level, idx } of withEnemies(levels)) {
+        const map = buildSlideMap(level);
+        const bare = { ...level, enemies: [] };
+        const reaction = solveTimed(map, threatsOf(bare)) ? REACTION_TICKS : REACTION_TICKS / 2;
+        const open = roundTrips(map, threatsOf(bare, reaction)).size;
+        expect(roundTrips(map, threatsOf(level, reaction)).size, `chamber ${idx}`).toBe(open);
+        if (layout === 'rooms') continue;
+        // on a climb nothing is out of reach to begin with, so every last dot can be taken
+        const floor = level.grid.flat().filter((t) => t !== W).length;
+        expect(open, `chamber ${idx}`).toBe(floor);
+      }
+    },
+    30_000,
+  );
+
   it('never threatens the entrance', () => {
     for (const { level } of populated) {
       for (const e of level.enemies) {
@@ -348,6 +376,46 @@ describe('fairness with everything moving', () => {
         }
       }
     }
+  });
+});
+
+describe('roundTrips', () => {
+  // S is the entrance; the lane on the right is the only way up to row 1 and the portal.
+  const board = ['#######', '#E....#', '#####.#', '#S....#', '#######'];
+  const level = {
+    grid: board.map((r) => [...r].map((c) => (c === '#' ? W : c === 'E' ? EXIT : c === 'S' ? FLOOR : DOT))),
+    rows: 5,
+    cols: 7,
+    start: { x: 1, y: 3 },
+    exit: { x: 1, y: 1 },
+    stars: [],
+    spikes: [],
+    hazards: [],
+    enemies: [],
+    dotsTotal: 9,
+  } as LevelData;
+  const swept = (lethal: (ms: number) => Vec[]) => {
+    const t = new ThreatTimeline(level.cols);
+    t.add(lethal);
+    return roundTrips(buildSlideMap(level), t);
+  };
+
+  it('reaches the whole floor when nothing is in the way', () => {
+    expect(swept(() => []).size).toBe(11);
+  });
+
+  it('counts what can be swept in time, and leaves out what is sealed off', () => {
+    const gate = { x: 5, y: 2 };
+    expect(swept((ms) => (ms % 2000 < 1000 ? [gate] : [])).size).toBe(11); // it opens now and then
+    const shut = swept(() => [gate]);
+    expect([...shut].every((c) => c >= 3 * level.cols)).toBe(true);
+    expect(shut.size).toBe(5);
+  });
+
+  it('leaves out a place there is no coming back from', () => {
+    // open for the first moment only: time enough to go up, never to come down again
+    const oneWay = swept((ms) => (ms < 800 ? [] : [{ x: 5, y: 2 }]));
+    expect(oneWay.size).toBe(5);
   });
 });
 

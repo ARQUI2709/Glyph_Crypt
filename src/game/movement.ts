@@ -4,6 +4,7 @@ import { W, FLOOR, DOT, STAR } from '../core/types';
 import { hazardCellsAt } from '../core/hazards';
 import { enemyCellAt } from '../core/enemies';
 import { blip } from '../audio/blip';
+import { MAX_FRAME_MS } from './constants';
 
 /** What killed the player — lets the death screen say something useful. */
 export type DeathCause = 'spike' | 'hazard' | 'enemy';
@@ -80,9 +81,6 @@ export function onEnter(game: Game, h: MovementHandlers): void {
     h.onWin();
   }
 }
-
-/** The longest a single frame may advance the clock (see the `dt` cap in loop.ts). */
-const MAX_FRAME_MS = 50;
 
 /**
  * Does the enemy touch the player right now? Either it is on the player's cell, or the two have

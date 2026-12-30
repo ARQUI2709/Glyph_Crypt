@@ -1,8 +1,6 @@
-import type { Theme } from './theme';
+import { GOLD_RGB as GOLD, type Theme } from './theme';
 import { drawSprite, glowSprite, makeSprite, softFade, type Sprite } from './layer';
 import { starPath } from './stars';
-
-const GOLD = '255,203,61';
 
 /**
  * How strongly the shimmer lights a dot (0..1). The crest runs along the PATH, not across the

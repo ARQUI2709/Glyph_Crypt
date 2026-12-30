@@ -2,7 +2,7 @@
    group follows the zone (`applyZoneTheme`, mirroring variant 0 of render/theme.ts); the second
    means the same everywhere and never changes. */
 :root{
-  --bg:6 9 17; --neon:37 224 216; --zone:120 170 245;
+  --bg:5 8 16; --neon:37 224 216; --zone:78 147 250;
   --gold:255 203 61; --spike:255 59 107; --enemy:255 138 61; --exit:177 77 255; --ink:214 230 250;
   --display:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Noto Serif",serif;
   --ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -65,7 +65,7 @@ canvas{display:block;width:100%;height:100%}
   overflow:auto;touch-action:pan-y;
   background:radial-gradient(90% 60% at 50% 45%,rgb(var(--bg) / .94),rgb(var(--bg) / .74));animation:fade .2s}
 .overlay.dead{place-items:end center;place-items:safe end center;padding-bottom:22px;
-  background:linear-gradient(rgb(var(--bg) / .12) 30%,rgb(var(--bg) / .86) 58%,rgb(var(--bg) / .97))}
+  background:linear-gradient(to top,rgb(var(--bg) / .97),rgb(var(--bg) / .9) 250px,rgb(var(--bg) / .12) 390px)}
 .panel{--tone:var(--neon);width:100%;max-width:288px;display:flex;flex-direction:column;align-items:center;
   text-align:center}
 .panel:is(.spike,.hazard){--tone:var(--spike)}
@@ -189,7 +189,7 @@ kbd{font:500 12px/1 var(--ui);opacity:.6}
   .emblem{width:38px;height:38px;font-size:19px}
   .meter{margin-top:12px}
   .btn,.dead .btn{min-height:44px}
-  .btn.primary{min-height:44px;margin-top:12px}
+  .panel>.btn.primary{min-height:44px;margin-top:12px}
 }
 
 /* ---- motion ---- */

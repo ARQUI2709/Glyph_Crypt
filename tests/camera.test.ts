@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { cameraEase, cameraTarget, type CameraInput } from '../src/render/camera';
-import { CAMERA_GOAL_LEAN, CAMERA_LOOKAHEAD, CAMERA_OVERSCROLL } from '../src/game/constants';
+import { CAMERA_DEATH_LIFT, CAMERA_GOAL_LEAN, CAMERA_LOOKAHEAD, CAMERA_OVERSCROLL } from '../src/game/constants';
 
 const cell = 35;
 const base: CameraInput = {
@@ -35,6 +35,13 @@ describe('cameraTarget', () => {
     const rest = cameraTarget(base).y;
     expect(cameraTarget({ ...base, goalY: 50 * cell }).y - rest).toBeCloseTo(CAMERA_GOAL_LEAN * cell);
     expect(cameraTarget({ ...base, goalY: 2 * cell }).y - rest).toBeCloseTo(-CAMERA_GOAL_LEAN * cell);
+  });
+
+  it('lifts the glyph clear of the death screen, as far as the board allows', () => {
+    const rest = cameraTarget(base).y;
+    expect(cameraTarget({ ...base, dead: true }).y - rest).toBeCloseTo(CAMERA_DEATH_LIFT * 770);
+    const foot = { ...base, py: 59 * cell, goalY: 59 * cell };
+    expect(cameraTarget({ ...foot, dead: true })).toEqual(cameraTarget(foot));
   });
 
   it('stops one strip of rock past the ends of a scrolling board', () => {

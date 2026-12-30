@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { themeForChamber, theme, CHAMBERS_PER_ZONE, type Theme } from '../src/render/theme';
+import { themeForChamber, theme, CHAMBERS_PER_ZONE, EXIT_RGB, GOLD_RGB, type Theme } from '../src/render/theme';
 
 const zones = [0, 1, 2, 3].map((z) => themeForChamber(z * CHAMBERS_PER_ZONE));
 
@@ -43,9 +43,7 @@ describe('themeForChamber', () => {
   });
 
   it('keeps the meaning of collectible, trap, enemy and portal colors in every zone', () => {
-    const fixed: (keyof Theme)[] = [
-      'gold', 'goldGlow', 'goldGlowStrong', 'spike', 'spikeGlow', 'enemy', 'enemyGlow', 'exit', 'exitGlow', 'ink',
-    ];
+    const fixed: (keyof Theme)[] = ['gold', 'spike', 'enemy', 'enemyGlow', 'exit', 'ink'];
     for (const z of zones) for (const key of fixed) expect(z[key], key).toBe(zones[0][key]);
   });
 
@@ -60,6 +58,8 @@ describe('themeForChamber', () => {
       expect(rgb(z.neonRgb)).toEqual(rgb(z.neon));
       expect(rgb(z.bgRgb)).toEqual(rgb(z.bg));
       expect(z.wallGlow).toContain(z.outlineRgb);
+      expect(rgb(GOLD_RGB)).toEqual(rgb(z.gold));
+      expect(rgb(EXIT_RGB)).toEqual(rgb(z.exit));
     }
   });
 });

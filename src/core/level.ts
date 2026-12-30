@@ -320,7 +320,7 @@ function buildJourney(idx: number, rng: Rng, layout: Exclude<Layout, 'rooms'>): 
   dotsTotal -= stars.length + 2;
 
   const spikes = placeJourneySpikes(course, Math.min(3 + idx, 4 * sections.length), rng);
-  const hazards = placeJourneyHazards(course, idx, rng);
+  const hazards = placeJourneyHazards(course, spikes, idx, rng);
   const rows = grid.length;
   return { grid, rows, cols: COURSE_COLS, start, exit, stars, spikes, hazards, enemies: [], dotsTotal, sections, route };
 }
@@ -450,9 +450,10 @@ const PICKIEST_FIRST: HazardKind[] = ['saw', 'dart', 'puffer'];
  * Hazards for a journey, one at a time through the same {@link placeHazards} / {@link pruneForRoute}
  * rules as every chamber, but asking section by section so they spread along the way. The unlocked
  * kinds get equal shares of the budget, the pickiest first, or puffers (which fit in any corridor)
- * would take every slot.
+ * would take every slot. As far as there is room they keep off cells with a spiked wall, where a
+ * launcher, a blade or a cloud of gas would be drawn on top of the teeth.
  */
-function placeJourneyHazards(course: Course, idx: number, rng: Rng): Hazard[] {
+function placeJourneyHazards(course: Course, spikes: SpikeFace[], idx: number, rng: Rng): Hazard[] {
   const { grid, start, exit, gates, stars, sections, route } = course;
   const kinds = shuffle(unlockedHazards(idx), rng);
   const wanted = Array.from({ length: dynamicBudget(idx) }, (_, k) => kinds[k % kinds.length]);
@@ -474,18 +475,20 @@ function placeJourneyHazards(course: Course, idx: number, rng: Rng): Hazard[] {
   const load = sections.map(() => 0);
   const evenLoad = Math.ceil(wanted.length / Math.max(1, sections.length - 1));
   for (const kind of wanted) {
-    const mount = (k: HazardKind, most: number) => (i: number): boolean => {
+    const mount = (k: HazardKind, most: number, avoid: Vec[]) => (i: number): boolean => {
       if (load[i] >= most) return false;
-      const taken = [...reserved, ...hazards.flatMap(footprint)];
+      const taken = [...reserved, ...avoid, ...hazards.flatMap(footprint)];
       const found = placeHazards(stages[i].grid, rng, [k], 1, taken, stages[i]);
       const kept = pruneForRoute([...hazards, ...found], route.segments, route.stops);
       if (kept.length <= hazards.length) return false;
       hazards = kept;
       return true;
     };
-    // no room for that kind? then whichever other kind fits, and only then a crowded section
+    // no room for that kind? then whichever other kind fits, then beside a spike, and only then a
+    // crowded section
     const choices = [kind, ...kinds.filter((k) => k !== kind)];
-    [evenLoad, Infinity].some((most) => choices.some((k) => dealToSection(load, mount(k, most))));
+    const terms: [number, Vec[]][] = [[evenLoad, spikes], [evenLoad, []], [Infinity, []]];
+    terms.some(([most, avoid]) => choices.some((k) => dealToSection(load, mount(k, most, avoid))));
   }
   return hazards;
 }

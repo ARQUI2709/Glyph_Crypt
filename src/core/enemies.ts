@@ -2,7 +2,15 @@ import type { Enemy, EnemyKind, Grid, LevelData, Rng, Vec } from './types';
 import { W } from './types';
 import { chamberSeed, mulberry32, rint } from './rng';
 import { hazardCellsAt } from './hazards';
-import { buildSlideMap, REACTION_TICKS, solveTimed, ThreatTimeline, type Move, type SlideMap } from './timedsearch';
+import {
+  buildSlideMap,
+  REACTION_TICKS,
+  roundTrips,
+  solveTimed,
+  ThreatTimeline,
+  type Move,
+  type SlideMap,
+} from './timedsearch';
 
 /**
  * Living enemies: creatures that walk the open floor and turn corners (traps are mechanisms fixed
@@ -173,8 +181,9 @@ function openNeighbours(g: Grid, x: number, y: number): number {
  * Fairness: a patrol may cover cells where the player rests — a creature that turns corridor
  * corners has to — so the hazards' rule ("never on a route stop") does not fit. Instead each
  * patrol is only accepted once {@link solveTimed} finds a full clear with every hazard and every
- * accepted enemy running, with human reaction slack, from several entry moments. The entrance
- * itself is never threatened, so the player can always study the room first.
+ * accepted enemy running, with human reaction slack, from several entry moments. It must also leave
+ * the board as open as it found it ({@link roundTrips}): no dot sealed off, no way back cut. The
+ * entrance itself is never threatened, so the player can always study the room first.
  */
 export function placeEnemies(
   level: LevelData,
@@ -199,12 +208,14 @@ export function placeEnemies(
   if (!run) return [];
 
   const site = surveySite(level, run, threats);
+  const reach = roundTrips(map, threats).size;
   const enemies: Enemy[] = [];
   for (let slot = 0; slot < budget; slot++) {
     // Newest creature first: it debuts alone, then leads every mix it takes part in.
     const kind = kinds[kinds.length - 1 - (slot % kinds.length)];
     const other = kinds.find((k) => k !== kind);
-    const enemy = placeOne(kind, site, map, threats, rng) ?? (other && placeOne(other, site, map, threats, rng));
+    const place = (k: EnemyKind) => placeOne(k, site, map, threats, reach, rng);
+    const enemy = place(kind) ?? (other && place(other));
     if (!enemy) break; // the chamber is full: later slots would search the same floor
     enemies.push(enemy);
     // Claim the patrol and its surroundings so two creatures never share a corridor.
@@ -236,12 +247,14 @@ function surveySite(level: LevelData, run: Move[], threats: ThreatTimeline): Sit
   return { grid, cols, forbidden, traffic, rests };
 }
 
-/** Rank this kind's possible patrols and return the first one that keeps the chamber fair. */
+/** Rank this kind's possible patrols and return the first one that keeps the chamber fair, `reach`
+ *  being the number of cells that can be swept on round trips from the entrance. */
 function placeOne(
   kind: EnemyKind,
   site: Site,
   map: SlideMap,
   threats: ThreatTimeline,
+  reach: number,
   rng: Rng,
 ): Enemy | undefined {
   const patrols = kind === 'wisp' ? wispPatrols(site, rng) : crawlerPatrols(site, rng);
@@ -255,7 +268,9 @@ function placeOne(
       phase: rng(),
     };
     threats.add((ms) => [enemyCellAt(enemy, ms)]);
-    if (PROOF_STARTS.every((tick) => solveTimed(map, threats, tick))) return enemy;
+    const fair =
+      roundTrips(map, threats).size === reach && PROOF_STARTS.every((tick) => solveTimed(map, threats, tick));
+    if (fair) return enemy;
     threats.clear(path);
   }
   return undefined;

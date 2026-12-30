@@ -1,8 +1,7 @@
 import type { LevelData } from '../core/types';
-import type { Theme } from './theme';
+import { EXIT_RGB as PURPLE, type Theme } from './theme';
 import { drawSprite, freeLayer, glowSprite, makeLayer, makeSprite, softFade, type Layer, type Sprite } from './layer';
 
-const PURPLE = '177,77,255';
 const PALE = '226,186,255';
 
 /** How far the portal's light reaches along the floor, in cells. */

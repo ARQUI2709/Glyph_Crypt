@@ -1,8 +1,15 @@
 import type { Game } from './state';
 import type { MovementHandlers } from './movement';
 import { stepSlide, checkHazards } from './movement';
-import { MOVE_INTERVAL } from './constants';
+import { MAX_FRAME_MS, MOVE_INTERVAL } from './constants';
 import type { Renderer } from '../render/canvas';
+
+/**
+ * How long the picture stays alive once a run is over, ms. The world itself has stopped (its clock
+ * no longer runs), but without this the glyph would freeze a cell short of what it ran into, or of
+ * the portal, behind the closing screen.
+ */
+const AFTERGLOW_MS = 600;
 
 /**
  * Fixed-timestep movement accumulator driving requestAnimationFrame. The player advances
@@ -10,8 +17,9 @@ import type { Renderer } from '../render/canvas';
  */
 export function startLoop(game: Game, renderer: Renderer, handlers: MovementHandlers): void {
   let last = 0;
+  let afterglow = 0;
   function frame(ts: number) {
-    const dt = Math.min(50, ts - last);
+    const dt = Math.min(MAX_FRAME_MS, ts - last);
     last = ts;
     if (game.state === 'playing') {
       game.hazardClock += dt;
@@ -25,7 +33,10 @@ export function startLoop(game: Game, renderer: Renderer, handlers: MovementHand
       // catch a hazard that slid onto a stationary player between moves
       checkHazards(game, handlers);
     }
-    if (game.state === 'playing') renderer.draw(game, dt);
+    if (game.state === 'playing') afterglow = AFTERGLOW_MS;
+    else if (game.state === 'dead' || game.state === 'win') afterglow -= dt;
+    else afterglow = 0;
+    if (afterglow > 0) renderer.draw(game, dt);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

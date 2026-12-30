@@ -23,7 +23,6 @@ export interface Theme {
   bgRgb: string; // the same, as a bare `r,g,b`
   wallFace: string; // rock lit by the path next to it (also the body of wall-mounted traps)
   wallGlow: string; // the outline of the path
-  wallGlowSoft: string;
   /** Same outline as a bare `r,g,b`, for building any alpha. */
   outlineRgb: string;
   /** Rock right behind the outline, `r,g,b`; it fades to `bg` with depth. */
@@ -32,20 +31,15 @@ export interface Theme {
   /** Tile highlights on the floor, `r,g,b`. */
   floorRgb: string;
   neon: string;
-  neonGlow: string;
   neonRgb: string;
   /** Floor lit by the player's passage, `r,g,b`: the neon's hue at floor brightness. Laying the
    *  neon itself over a floor of the opposite hue would only turn it grey. */
   litRgb: string;
   gold: string;
-  goldGlowStrong: string;
-  goldGlow: string;
   spike: string;
-  spikeGlow: string;
   enemy: string;
   enemyGlow: string;
-  exit: string; // completed with alpha + ')'
-  exitGlow: string;
+  exit: string;
   ink: string;
   texture: WallTexture;
 }
@@ -53,16 +47,16 @@ export interface Theme {
 // Same in every zone, so a colour always means the same thing.
 const SHARED = {
   gold: '#ffcb3d',
-  goldGlowStrong: 'rgba(255,203,61,0.95)',
-  goldGlow: 'rgba(255,203,61,0.8)',
   spike: '#ff3b6b',
-  spikeGlow: 'rgba(255,59,107,0.8)',
   enemy: '#ff8a3d', // distinct from the red traps: a living thing, not a mechanism
   enemyGlow: 'rgba(255,138,61,0.8)',
-  exit: 'rgba(177,77,255,',
-  exitGlow: 'rgba(177,77,255,0.9)',
+  exit: '#b14dff',
   ink: '#060911',
 } as const;
+
+/** The gold and the portal's purple as bare `r,g,b`, for building any alpha. */
+export const GOLD_RGB = '255,203,61';
+export const EXIT_RGB = '177,77,255';
 
 interface Zone {
   zone: string;
@@ -149,8 +143,6 @@ export function themeForChamber(idx: number): Theme {
     ...z,
     ...SHARED,
     wallGlow: `rgba(${z.outlineRgb},0.85)`,
-    wallGlowSoft: `rgba(${z.outlineRgb},0.7)`,
-    neonGlow: `rgba(${z.neonRgb},0.9)`,
   };
 }
 

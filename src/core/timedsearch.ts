@@ -151,7 +151,7 @@ interface Node {
  * `from`. Returns its moves in order, or null if no run exists within the rules above.
  */
 export function solveTimed(map: SlideMap, threats: ThreatTimeline, from = 0): Move[] | null {
-  const { rows, reaction } = threats;
+  const { rows } = threats;
   const buckets: (Node[] | undefined)[] = [];
   const seen = new Set<number>();
   const push = (n: Node) => (buckets[n.tick] ??= []).push(n);
@@ -164,9 +164,7 @@ export function solveTimed(map: SlideMap, threats: ThreatTimeline, from = 0): Mo
       if (node.via?.slide.exits) return trace(node);
       const here = rows[node.stop];
       if (here?.[tick]) continue; // something is about to reach this cell: no time to act
-      let opened = tick; // first tick of this safe stretch — its identity
-      if (here) while (opened > 0 && !here[opened - 1]) opened--;
-      else opened = 0;
+      const opened = openedAt(here, tick);
       const key = (node.stop * 64 + node.mask) * HORIZON_TICKS + opened;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -174,26 +172,99 @@ export function solveTimed(map: SlideMap, threats: ThreatTimeline, from = 0): Mo
       for (const s of map.slides[node.stop]!) {
         const mask = node.mask | s.stars;
         if (s.exits && mask !== map.allStars) continue; // the portal would end the run early
-        const steps = s.cells.length;
-        const endRow = rows[s.end];
-        let landed = false; // already reached the safe stretch the far end is now in?
-        for (let k = tick; k <= tick + MAX_WAIT_TICKS; k++) {
-          const arrive = k + steps + reaction - 1;
-          if (arrive >= HORIZON_TICKS || here?.[k]) break;
-          if (endRow?.[arrive]) {
-            landed = false; // the far end is (about to be) deadly; what follows is a new stretch
-            continue;
-          }
-          if (landed) continue;
-          landed = isClean(s, k, rows);
-          if (!landed) continue;
-          push({ stop: s.end, mask, tick: arrive, prev: node, via: { slide: s, launch: k } });
-          if (!endRow) break; // an always-safe landing: the first arrival is the best one
-        }
+        forLandings(s, tick, threats, MAX_WAIT_TICKS, (launch, arrive) =>
+          push({ stop: s.end, mask, tick: arrive, prev: node, via: { slide: s, launch } }),
+        );
       }
     }
   }
   return null;
+}
+
+/** First tick of the safe stretch that `tick` belongs to at a stop — the stretch's identity. */
+function openedAt(row: Uint8Array | undefined, tick: number): number {
+  if (!row) return 0;
+  while (tick > 0 && !row[tick - 1]) tick--;
+  return tick;
+}
+
+/**
+ * Glide `s` as soon as it is clean, for a player who has been safe at its start since `tick` and
+ * can wait there `maxWait` ticks: once for every safe stretch of the far end it can land in.
+ */
+function forLandings(
+  s: Slide,
+  tick: number,
+  { rows, reaction }: ThreatTimeline,
+  maxWait: number,
+  visit: (launch: number, arrive: number) => void,
+): void {
+  const here = rows[s.from];
+  const endRow = rows[s.end];
+  let landed = false; // already reached the safe stretch the far end is now in?
+  for (let k = tick; k <= tick + maxWait; k++) {
+    const arrive = k + s.cells.length + reaction - 1;
+    if (arrive >= HORIZON_TICKS || here?.[k]) break;
+    if (endRow?.[arrive]) {
+      landed = false; // the far end is (about to be) deadly; what follows is a new stretch
+      continue;
+    }
+    if (landed) continue;
+    landed = isClean(s, k, rows);
+    if (!landed) continue;
+    visit(k, arrive);
+    if (!endRow) break; // an always-safe landing: the first arrival is the best one
+  }
+}
+
+/** Longest pause {@link roundTrips} allows (8 s): a whole patrol of the slowest creature. */
+const PATIENCE_TICKS = 200;
+/** How far into the timeline {@link roundTrips} sets off from a stop (40 s). */
+const TRIP_TICKS = 1000;
+
+/**
+ * Every cell the player can sweep and still get back to the entrance, with everything running and
+ * the same reaction slack as {@link solveTimed}. This is "escapable" and "nothing is out of reach"
+ * at once: a cell left out is one that a patrol has sealed off, or that lies past a creature nobody
+ * can slip by twice. (Cells of the last glide, into the portal, count: there is no way back there.)
+ *
+ * It walks the same (stop × safe stretch) graph as the proof, forward from the entrance and then
+ * backward to it. The entrance must never be threatened.
+ */
+export function roundTrips(map: SlideMap, threats: ThreatTimeline): Set<number> {
+  const { rows } = threats;
+  const nodeOf = (stop: number, tick: number) => stop * HORIZON_TICKS + openedAt(rows[stop], tick);
+  const buckets: ([stop: number, tick: number][] | undefined)[] = [[[map.start, 0]]];
+  const seen = new Set<number>();
+  const into = new Map<number, { from: number; slide: Slide }[]>();
+  const leaving: { from: number; slide: Slide }[] = [];
+  for (let tick = 0; tick < buckets.length && tick < TRIP_TICKS; tick++) {
+    for (const [stop] of buckets[tick] ?? []) {
+      const from = nodeOf(stop, tick);
+      if (rows[stop]?.[tick] || seen.has(from)) continue;
+      seen.add(from);
+      for (const slide of map.slides[stop]!) {
+        forLandings(slide, tick, threats, PATIENCE_TICKS, (_, arrive) => {
+          if (slide.exits) return void leaving.push({ from, slide });
+          const to = nodeOf(slide.end, arrive);
+          if (into.has(to)) into.get(to)!.push({ from, slide });
+          else into.set(to, [{ from, slide }]);
+          (buckets[arrive] ??= []).push([slide.end, arrive]);
+        });
+      }
+    }
+  }
+  const home = new Set([nodeOf(map.start, 0)]);
+  const swept = new Set([map.start]);
+  const sweep = (s: Slide) => s.cells.forEach((c) => swept.add(c));
+  for (const node of home) {
+    for (const { from, slide } of into.get(node) ?? []) {
+      home.add(from);
+      sweep(slide);
+    }
+  }
+  for (const { from, slide } of leaving) if (home.has(from)) sweep(slide);
+  return swept;
 }
 
 /** Is the glide safe for every launch in the reaction window opening at tick `k`? */
